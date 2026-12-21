@@ -6986,7 +6986,14 @@ function jarvisBudget(data) {
     con_saldo: !!dp.hasSaldo, cuentas: dp.hasSaldo ? n(dp.currentDebit + dp.currentEfectivo) : 0, libre: n(dp.available),
     gasto_mes: n(month.reduce((s, t) => s + (+t.amount || 0), 0)), categorias: top,
     deuda_total: n(getTotalDebt(data)), inversiones: sum(inv.filter(i => i.kind !== 'variable')), inversiones_variables: sum(inv.filter(i => i.kind === 'variable')),
-    emergencia: n(emerSavedOf(data)), emergencia_meta: n(data.emerGoal)
+    emergencia: n(emerSavedOf(data)), emergencia_meta: n(data.emerGoal),
+    // Para planear compras: lo ya comprometido, lo acumulado en seguros de ahorro y cómo vienen tus próximas quincenas
+    comprometido: dp.hasSaldo ? n(dp.currentDebit + dp.currentEfectivo - dp.realBalance) : 0,
+    seguros_ahorro: n(savingsTotal(data)),
+    quincenas: dp.hasSaldo || m.income > 0 ? simulateQuincenas(data, 6).quincenas.slice(1).map(q => ({
+      desde: `${q.y}-${String(q.mo + 1).padStart(2, '0')}-${q.half === 1 ? '01' : '16'}`,
+      entra: n(q.income), pagos: n(q.fixed + q.debts), dia_a_dia: n(q.variable), queda: n(q.end)
+    })) : []
   };
 }
 const JARVIS_URL = 'https://claude.ai/artifact/XgeYyBQwC8fUQcnwD5NVMN';
