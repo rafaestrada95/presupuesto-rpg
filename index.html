@@ -2429,7 +2429,7 @@ function overdueItems(data) {
   return Object.keys(data.overdue || {}).map(k => {
     const [id, M] = k.split('|');
     const d = (data.debts || []).find(x => String(x.id) === id);
-    if (d) return paidFor(d, M) ? null : { key: k, id: d.id, kind: 'debt', name: d.name, pay: debtMonthPay(d), day: +d.dueDay, month: M };
+    if (d) return paidFor(d, M) ? null : isDeadlineDebt(d) ? { key: k, id: d.id, kind: 'debt', name: d.name, pay: +d.balance || 0, day: +(deadlineOf(d) || '').slice(8) || 1, month: M, deadline: true } : { key: k, id: d.id, kind: 'debt', name: d.name, pay: debtMonthPay(d), day: +d.dueDay, month: M };
     const x = (data.exps || []).find(x => String(x.id) === id);
     if (x) return (data.paidExps || {})[`${x.id}_${M}`] ? null : { key: k, id: x.id, kind: 'exp', name: x.name, pay: +x.amount || 0, day: +x.day, month: M, x };
     return null;
@@ -2508,7 +2508,7 @@ function calcDP(data) {
   const apartados = apartadosTotal(data);
   // Vencidos sin pagar, también los que pagas con tarjeta: cuando los pagues se cargan a la tarjeta
   // y esa la pagas con tu dinero, así que desde hoy ya tienen dueño
-  const overdue = overdueItems(data).reduce((s, o) => s + o.pay, 0);
+  const overdue = overdueItems(data).filter(o => !o.deadline).reduce((s, o) => s + o.pay, 0);
   const next = nextQuincenaGap(data, today);
   const nextGap = next.gap;
   const committed = fixedQ + varQ + debtQ + cardPayQ + apartadoQ + overdue + nextGap;
@@ -2637,7 +2637,7 @@ function calcDP(data) {
     nextGap,
     next,
     pendingItems,
-    overdueList: overdueItems(data),
+    overdueList: overdueItems(data).filter(o => !o.deadline),
     cardCommit,
     ledger,
     balanceDate: data.balanceDate || null
@@ -4960,7 +4960,9 @@ function DebtSheet(_p) {
   const pay = debtPay(d);
   const bal = debtBalance(d, _p.cardTx);
   const plan = d.type === 'plan' ? getPlanInfo(d) : null;
-  const [amt, setAmt] = useState(String(pay || ''));
+  // Deuda con fecha (a una persona o cobranza): se paga lo que debes, no un "pago del mes" (que es $0)
+  const payNow = isDeadlineDebt(d) ? +d.balance || 0 : pay;
+  const [amt, setAmt] = useState(String(payNow || ''));
   const [extra, setExtra] = useState('');
   const [extraAmt, setExtraAmt] = useState('');
   const [ef, setEf] = useState({
@@ -5023,7 +5025,7 @@ function DebtSheet(_p) {
         d.type === 'tarjeta' && e('p', { className: 'b-note' + (cardStatus(d).ok === false ? ' warn' : ' good'), style: { marginTop: 0 } }, cardStatus(d).text),
         paidThisMonth && e('div', { className: 'b-paid' }, e(Icon, { d: IC.check }), e('span', null, d.type === 'tarjeta' ? 'Pago de este corte cubierto' : 'Ya pagaste este mes'), e('button', { className: 'b-textbtn', onClick: () => a.onUndoPaid(d.id) }, 'Deshacer')),
         e('div', { className: 'b-payrow' }, e(Field, { label: paidThisMonth ? '¿Quieres abonar? ¿Cuánto?' : '¿Cuánto pagaste?', value: paidThisMonth ? extraAmt : amt, ph: '$0', onChange: paidThisMonth ? setExtraAmt : setAmt }),
-          e('button', { className: 'b-primary', disabled: paidThisMonth && !(+extraAmt > 0), onClick: () => { paidThisMonth ? a.onMarkPaid(d.id, +extraAmt, null, true) : a.onMarkPaid(d.id, +amt || pay); _p.onClose(); } }, paidThisMonth ? 'Registrar abono' : 'Registrar pago')),
+          e('button', { className: 'b-primary', disabled: paidThisMonth && !(+extraAmt > 0), onClick: () => { paidThisMonth ? a.onMarkPaid(d.id, +extraAmt, null, true) : a.onMarkPaid(d.id, +amt || payNow); _p.onClose(); } }, paidThisMonth ? 'Registrar abono' : 'Registrar pago')),
         paidThisMonth && e('p', { className: 'b-note' }, 'Un abono baja lo que debes y libera crédito. No cambia tu siguiente fecha de pago.')),
     // Lo que cuesta
     (interest > 0 || payoff) && e('div', { className: 'b-insight-box' },
@@ -7607,6 +7609,13 @@ function MainApp(_ref22) {
       })()
     });
   }, [data.debts, data.cardPayments, update]);
+  // Antes, pagar una deuda con fecha desde su ficha o desde "vencido" registraba $0 y el saldo no bajaba.
+  // Las que marcaste como pagadas así quedan liquidadas (sin mover tu cuenta: ese pago nunca se descontó).
+  useEffect(() => {
+    if (data.deadlineFix1) return;
+    const fixed = (data.debts || []).map(d => isDeadlineDebt(d) && +d.balance > 0 && (d.monthlyPayments || []).some(p => !p.extra && !(+p.amount > 0)) ? { ...d, balance: 0 } : d);
+    update({ debts: fixed, deadlineFix1: true });
+  }, []);
   // Café ahora es categoría propia: los cafés que anotaste como Comida se mueven solos (una vez)
   useEffect(() => {
     if (data.cafeMigrated && data.catsV2) return;
@@ -7979,7 +7988,9 @@ function MainApp(_ref22) {
       };
       delete rest[o.key];
       if (o.kind === 'debt') {
-        markDebtPaid(o.id, o.pay, o.month);
+        const debtId = String(o.key).split('|')[0];
+        const od = data.debts.find(x => String(x.id) === debtId);
+        if (od) markDebtPaid(od.id, isDeadlineDebt(od) ? +od.balance || 0 : o.pay, o.month);
         update({
           overdue: rest
         });
