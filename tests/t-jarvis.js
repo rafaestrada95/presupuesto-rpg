@@ -32,8 +32,16 @@ run(async ({ p, ok, load, unlock }) => {
   ok('inversiones aparte de las variables', b.inversiones + ',' + b.inversiones_variables, '5000,3300');
   ok('comida con límite', JSON.stringify(b.categorias[0]), JSON.stringify({ n: 'Comida', gasto: 500, limite: 4000 }));
   ok('sin nombres ni descripciones', /Secreto|Privad|Cajita|GBM/.test(txt), false);
+  // Para el calendario de compras: comprometido, seguros de ahorro y próximas quincenas (solo totales)
+  ok('comprometido = cuentas − libre', Math.abs(b.comprometido - (b.cuentas - b.libre)) <= 1, true);
+  ok('seguros de ahorro', b.seguros_ahorro, 0);
+  ok('6 quincenas proyectadas', b.quincenas.length, 6);
+  ok('quincenas: fechas y números', b.quincenas.every(q => /^\d{4}-\d{2}-(01|16)$/.test(q.desde) && ['entra', 'pagos', 'dia_a_dia', 'queda'].every(k => Number.isFinite(q[k]))), true);
+  ok('quincenas: empiezan después de hoy', b.quincenas[0].desde, '2027-03-16');
+  ok('quincenas: te queda = anterior + entra − pagos − día a día', b.quincenas.slice(1).every((q, i) => Math.abs(q.queda - (b.quincenas[i].queda + q.entra - q.pagos - q.dia_a_dia)) <= 2), true);
+  console.log('    quincenas:', JSON.stringify(b.quincenas));
   // Sin datos: no truena
   await load(base({ q1: '', q2: '', saldoDebito: '', saldoEfectivo: '' }));
   const v = await p.evaluate(() => jarvisBudget(JSON.parse(localStorage.getItem('mipres-data-v6'))));
-  ok('vacío: sin fecha', v.ultimo_movimiento, ''); ok('vacío: números', Object.values(v).some(x => typeof x === 'number' && isNaN(x)), false);
+  ok('vacío: sin fecha', v.ultimo_movimiento, ''); ok('vacío: sin quincenas', v.quincenas.length, 0); ok('vacío: números', Object.values(v).some(x => typeof x === 'number' && isNaN(x)), false);
 });
