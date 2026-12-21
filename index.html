@@ -6962,8 +6962,33 @@ function InvestmentsSection(_p) {
     jarvisOn && e(JarvisCard, { data }));
 }
 
-/* ── Puente a Jarvis: manda a tu panel de inversiones cuánto vas a invertir este mes.
+/* ── Puente a Jarvis: manda a tu panel de inversiones cuánto vas a invertir y el resumen de tu presupuesto.
    Solo copia un código; tus datos no salen del teléfono hasta que tú lo pegas en Jarvis. ── */
+// Solo totales: sin movimientos, descripciones ni nombres de tarjetas, deudas o pagos
+function jarvisBudget(data) {
+  const n = v => Math.round(+v || 0);
+  const today = todayISO(), mk = today.slice(0, 7);
+  const dp = calcDP(data), m = monthlyModel(data);
+  const spend = spendTx(data).filter(t => t.date && t.date <= today);
+  const month = spend.filter(t => t.date.startsWith(mk));
+  const byCat = {};
+  month.forEach(t => { const k = quickCat(t.cat) ? t.cat : ''; byCat[k] = (byCat[k] || 0) + (+t.amount || 0); });
+  const cats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]).map(k => ({ n: k ? quickCat(k).n : 'Sin categoría', gasto: n(byCat[k]), limite: k ? n(catLimit(data, k)) : 0 }));
+  const top = cats.slice(0, 7), rest = cats.slice(7).reduce((s, c) => s + c.gasto, 0);
+  if (rest > 0) top.push({ n: 'Lo demás', gasto: rest, limite: 0 });
+  const dates = spend.map(t => t.date).sort();
+  // Lo que marcaste como variable (acciones, cripto) va aparte: puede ser lo mismo que ya registras en Jarvis
+  const inv = (data.investments || []).filter(i => i.status !== 'cobrada');
+  const sum = list => n(list.reduce((s, i) => s + invValue(i).value, 0));
+  return {
+    ultimo_movimiento: dates[dates.length - 1] || '', movimientos_mes: month.length,
+    entra: n(m.income), fijos: n(m.fixed), ahorro: n(m.savings), deudas_mes: n(m.debts), dia_a_dia: n(m.variable), dia_a_dia_fuente: m.source, sobra: n(m.surplus),
+    con_saldo: !!dp.hasSaldo, cuentas: dp.hasSaldo ? n(dp.currentDebit + dp.currentEfectivo) : 0, libre: n(dp.available),
+    gasto_mes: n(month.reduce((s, t) => s + (+t.amount || 0), 0)), categorias: top,
+    deuda_total: n(getTotalDebt(data)), inversiones: sum(inv.filter(i => i.kind !== 'variable')), inversiones_variables: sum(inv.filter(i => i.kind === 'variable')),
+    emergencia: n(emerSavedOf(data)), emergencia_meta: n(data.emerGoal)
+  };
+}
 const JARVIS_URL = 'https://claude.ai/artifact/XgeYyBQwC8fUQcnwD5NVMN';
 const JARVIS_KEY = 'budgy-jarvis';
 function setJarvisFlag(on) { try { on ? localStorage.setItem(JARVIS_KEY, '1') : localStorage.removeItem(JARVIS_KEY); } catch (err) { /* sin almacenamiento: queda apagado */ } }
@@ -6982,9 +7007,9 @@ function JarvisCard(_p) {
   const [amt, setAmt] = useState('');
   const [msg, setMsg] = useState('');
   const [code, setCode] = useState('');
-  const value = +(amt || sugg) || 0;
+  const value = Math.max(0, +(amt || sugg) || 0);
   const send = async () => {
-    const payload = { budgy: 1, mes: todayISO().slice(0, 7), fecha: todayISO(), invertir: value, sobra_mes: Math.round(m.surplus || 0), te_entra: Math.round(m.income || 0), invertido_budgy: Math.round(t.total || 0) };
+    const payload = { budgy: 1, mes: todayISO().slice(0, 7), fecha: todayISO(), invertir: value, sobra_mes: Math.round(m.surplus || 0), te_entra: Math.round(m.income || 0), invertido_budgy: Math.round(t.total || 0), presupuesto: jarvisBudget(data) };
     const txt = 'JARVIS:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
     try { await navigator.clipboard.writeText(txt); setCode(''); setMsg('Copiado. Abre Jarvis, toca «Pegar de Budgy» y listo.'); }
     catch (err) { setCode(txt); setMsg('No se pudo copiar solo. Mantén presionado el código de abajo y cópialo.'); }
@@ -6993,7 +7018,8 @@ function JarvisCard(_p) {
     e('div', { className: 'b-sh' }, e('h2', null, 'Invertir con Jarvis')),
     e('p', { className: 'b-note', style: { marginTop: 0 } }, sugg > 0 ? `En un mes normal te sobran unos ${fmt(sugg)}. ¿Cuánto vas a invertir en bolsa este mes?` : '¿Cuánto vas a invertir en bolsa este mes?'),
     e(Field, { label: 'Monto a invertir', value: amt, ph: sugg ? fmt(sugg) : '$0', onChange: setAmt }),
-    e('button', { className: 'b-primary', disabled: !(value > 0), onClick: send }, 'Mandar a Jarvis'),
+    e('button', { className: 'b-primary', onClick: send }, 'Mandar a Jarvis'),
+    e('p', { className: 'b-note' }, 'El código lleva el resumen de tu presupuesto: ingresos, pagos, gasto por categoría, saldos y deuda total. No lleva tus movimientos ni nombres.'),
     e('a', { className: 'b-textbtn', href: JARVIS_URL, target: '_blank', rel: 'noopener', style: { display: 'inline-block', marginTop: 8 } }, 'Abrir Jarvis'),
     msg && e('p', { className: 'b-note', role: 'status' }, msg),
     code && e('textarea', { className: 'b-textarea', readOnly: true, value: code, style: { marginTop: 8 }, onFocus: ev => ev.target.select() }));
