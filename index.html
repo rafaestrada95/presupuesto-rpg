@@ -934,6 +934,25 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-mc.ok i{color:var(--emerald)}
 .b-mc.no i{color:var(--mango)}
 .b-mc.on{border-color:var(--indigo);background:var(--bg)}
+
+.b-mrow{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;-webkit-overflow-scrolling:touch}
+.b-mrow .b-chip{flex:none;text-transform:capitalize}
+.b-pm-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:6px 0 10px}
+.b-pm-k{font-size:.82rem;color:var(--muted)}
+.b-pm-big{font-size:1.6rem;font-weight:800;letter-spacing:-.02em}
+.b-bad{color:var(--danger)}
+.b-pm-bar{display:flex;height:16px;border-radius:99px;overflow:hidden;background:var(--surface);gap:2px}
+.b-pm-bar i{display:block;height:100%;min-width:3px}
+.b-pm-rows{margin-top:10px}
+.b-pm-row{border-bottom:1px solid var(--border)}
+.b-pm-row.zero{opacity:.55}
+.b-pm-h{display:flex;align-items:center;gap:10px;width:100%;padding:10px 0;background:none;border:0;color:var(--text);font:inherit;text-align:left}
+.b-pm-h:disabled{cursor:default;color:var(--text)}
+.b-pm-dot{flex:none;width:12px;height:12px;border-radius:4px}
+.b-pm-n{flex:1;min-width:0}
+.b-pm-n b,.b-pm-v b{display:block;font-size:.98rem}
+.b-pm-n small,.b-pm-v small{display:block;font-size:.76rem;color:var(--muted);margin-top:1px}
+.b-pm-v{text-align:right}
 </style>
 </head>
 <body>
@@ -2852,7 +2871,12 @@ function getSmartSuggestions(data, dp) {
     const emerGoal = +(data.emerGoal || 0);
     const emerSaved = emerSavedOf(data);
     const missing = emerGoal - emerSaved;
-    if (missing > 0) {
+    if (!(emerGoal > 0)) {
+      suggestions.push({
+        icon: '🛡️',
+        text: `Tienes ${fmt(surplus)} libres hasta tu siguiente quincena. Antes de invertir, arma tu fondo de emergencia: crea tu meta en Metas.`
+      });
+    } else if (missing > 0) {
       suggestions.push({
         icon: '🛡️',
         text: `Tienes ${fmt(surplus)} libres hasta tu siguiente quincena. Si separas ${fmt(Math.round(Math.min(surplus * 0.3, missing)))} para tu fondo de emergencia, te acercas a tu meta (te faltan ${fmt(missing)}).`
@@ -4001,6 +4025,64 @@ function MovsScreen(_p) {
 }
 
 /* ════ PRESUPUESTO ════ */
+
+/* ── Tu plan del mes: todo tu dinero en una sola vista ──
+   Lo que te entra y a dónde va: fijos, deudas, día a día, ahorro, antojos y lo que queda para tu
+   fondo de emergencia o invertir. Se puede ver cualquier mes de los próximos 12. */
+function planDelMes(data, ym) {
+  const m = monthlyModel(data);
+  const wm = whereMoney(data, 'normal');
+  const curYm = todayISO().slice(0, 7);
+  const ants = (data.antojos || []).filter(a => a && (a.comprado ? String(a.comprado.fecha).slice(0, 7) === ym : (a.q < curYm + '-01' ? curYm : a.q.slice(0, 7)) === ym));
+  const antojos = ants.reduce((s, a) => s + (a.comprado ? +a.comprado.precio || 0 : antojoPrice(a)), 0);
+  const det = k => wm.list.filter(k).flatMap(r => Object.values(r.det).length > 1 ? Object.values(r.det).map(d => ({ n: d.n, v: d.v })) : [{ n: r.n, v: r.v }]);
+  const rows = [
+    { k: 'fijos', n: 'Gastos fijos', sub: 'Renta, servicios y lo que pagas cada mes', v: m.fixed, c: 'var(--indigo)', det: (data.exps || []).filter(x => !x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
+    { k: 'deudas', n: 'Pagos de deudas', sub: 'Préstamos y planes; lo que pagas de tarjeta ya está en tus gastos', v: m.debts, c: 'var(--violet)', det: det(r => r.k === 'deudas') },
+    { k: 'dia', n: 'Día a día', sub: m.source === 'real' ? 'Comida, gasolina, salidas: a tu ritmo real' : 'Comida, gasolina, salidas: estimado', v: m.variable, c: 'var(--sky)', det: det(r => r.k[0] === 'q') },
+    { k: 'ahorro', n: 'Ahorro programado', sub: 'Tus seguros de ahorro', v: m.savings, c: '#14B8A6', det: (data.exps || []).filter(x => x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
+    { k: 'antojos', n: 'Antojos', sub: ants.length ? `${ants.length} ${ants.length === 1 ? 'compra planeada' : 'compras planeadas'} este mes` : 'Nada planeado este mes', v: antojos, c: '#E64980', det: ants.map(a => ({ n: antojoName(a) + (a.comprado ? ' (comprado)' : ''), v: a.comprado ? +a.comprado.precio || 0 : antojoPrice(a) })) }
+  ];
+  const usado = rows.reduce((s, r) => s + r.v, 0), libre = m.income - usado;
+  const emerGoal = +data.emerGoal || 0, emerSaved = emerSavedOf(data), emerFalta = Math.max(0, (emerGoal || m.income) - emerSaved);
+  return { m, rows, usado, libre, income: m.income, emerGoal, emerFalta, emerSaved };
+}
+function MoneyPlan(_p) {
+  const data = _p.data;
+  const months = []; { const d = new Date(); for (let i = 0; i < 12; i++) { const x = new Date(d.getFullYear(), d.getMonth() + i, 1); months.push(`${x.getFullYear()}-${pad2(x.getMonth() + 1)}`); } }
+  const [ym, setYm] = useState(months[0]);
+  const [open, setOpen] = useState(null);
+  const p = planDelMes(data, ym);
+  if (!(p.income > 0)) return null;
+  const mesLargo = k => new Date(+k.slice(0, 4), +k.slice(5) - 1, 1).toLocaleDateString('es-MX', { month: 'long' }) + (+k.slice(0, 4) !== new Date().getFullYear() ? ' ' + k.slice(0, 4) : '');
+  const base = Math.max(p.income, p.usado), pct = v => Math.round(v / p.income * 100);
+  const all = [...p.rows.filter(r => r.v > 0), p.libre > 0 ? { k: 'libre', n: 'Libre para tu fondo o invertir', v: p.libre, c: 'var(--emerald)' } : null].filter(Boolean);
+  // Qué hacer con lo libre: primero el fondo de emergencia, luego invertir
+  const antoj = p.rows.find(r => r.k === 'antojos').v, mesesAntes = months.indexOf(ym);
+  const tip = p.libre <= 0 && antoj > 0 && mesesAntes > 0 ? `Tus antojos de ${mesLargo(ym)} (${fmt(antoj)}) no caben solo con ese mes. Si los vas juntando desde hoy, aparta ${fmt(Math.ceil(-p.libre / mesesAntes / 100) * 100)} al mes durante ${mesesAntes} ${mesesAntes === 1 ? 'mes' : 'meses'}, o muévelos a otro mes.` :
+    p.libre <= 0 ? `Este mes gastarías ${fmt(-p.libre)} más de lo que te entra. Mueve antojos a otro mes o baja el día a día.` :
+    p.emerFalta > 0 ? `Sugerencia: ${fmt(Math.min(p.libre, p.emerFalta))} a tu fondo de emergencia${p.libre > p.emerFalta ? ` y ${fmt(p.libre - p.emerFalta)} a invertir` : ''}. ${p.emerGoal ? `Te faltan ${fmt(p.emerFalta)} para tu meta.` : `Lo recomendado es tener un mes de tu ingreso (${fmt(p.income)}) para emergencias.`}` :
+    `Tu fondo de emergencia está completo: puedes invertir hasta ${fmt(p.libre)} este mes.`;
+  return e('section', { 'data-tour': 'plan-mes' },
+    e('div', { className: 'b-sh' }, e('h2', null, 'Tu plan del mes')),
+    e('div', { className: 'b-mrow', role: 'listbox', 'aria-label': 'Mes' }, months.map(k => e('button', { key: k, role: 'option', 'aria-selected': k === ym, className: 'b-chip' + (k === ym ? ' on' : ''), onClick: () => { setYm(k); setOpen(null); } }, MES_CORTO[+k.slice(5) - 1] + (k.slice(0, 4) !== months[0].slice(0, 4) ? ' ' + k.slice(2, 4) : '')))),
+    e('div', { className: 'b-pm-top' },
+      e('div', null, e('div', { className: 'b-pm-k' }, `En ${mesLargo(ym)} te entran`), e('div', { className: 'b-pm-big b-num' }, fmt(p.income))),
+      e('div', { style: { textAlign: 'right' } }, e('div', { className: 'b-pm-k' }, p.libre >= 0 ? 'Te queda libre' : 'Te faltan'), e('div', { className: 'b-pm-big b-num ' + (p.libre >= 0 ? 'b-ok' : 'b-bad') }, fmt(Math.abs(p.libre))))),
+    e('div', { className: 'b-pm-bar', 'aria-hidden': 'true' }, all.map(r => e('i', { key: r.k, style: { width: (r.v / base * 100) + '%', background: r.c } }))),
+    e('div', { className: 'b-pm-rows' }, [...p.rows, { k: 'libre', n: p.libre >= 0 ? 'Libre para tu fondo o invertir' : 'Te faltan', sub: p.libre >= 0 ? 'Lo que queda después de todo lo anterior' : 'Gastarías más de lo que te entra', v: p.libre, c: p.libre >= 0 ? 'var(--emerald)' : 'var(--danger)', det: [] }].map(r => {
+      const can = r.det && r.det.length > 0;
+      return e('div', { key: r.k, className: 'b-pm-row' + (r.v === 0 && r.k !== 'libre' ? ' zero' : '') },
+        e('button', { className: 'b-pm-h', disabled: !can, 'aria-expanded': can ? open === r.k : undefined, onClick: () => setOpen(open === r.k ? null : r.k) },
+          e('span', { className: 'b-pm-dot', style: { background: r.c } }),
+          e('span', { className: 'b-pm-n' }, e('b', null, r.n, can && e('span', { className: 'b-wm-chev', 'aria-hidden': 'true' }, open === r.k ? ' ▾' : ' ▸')), e('small', null, r.sub)),
+          e('span', { className: 'b-pm-v' }, e('b', { className: 'b-num' + (r.k === 'libre' ? r.v >= 0 ? ' b-ok' : ' b-bad' : '') }, fmt(Math.abs(r.v))), e('small', null, r.v ? `${pct(Math.abs(r.v))}%` : ''))),
+        open === r.k && e('div', { className: 'b-wm-det' }, r.det.sort((a, b) => b.v - a.v).slice(0, 10).map((d, i) => e('div', { key: i, className: 'b-kv' }, e('span', null, d.n), e('span', { className: 'b-num' }, fmt(d.v)))),
+          r.det.length > 10 && e('p', { className: 'b-note', style: { margin: '4px 0 0' } }, `y ${r.det.length - 10} más`)));
+    })),
+    e('p', { className: 'b-note ' + (p.libre <= 0 ? 'warn' : 'good') }, tip),
+    e('p', { className: 'b-note', style: { marginTop: 4 } }, 'Es tu plan de un mes normal: lo que gastas en el día a día sale de tu ritmo. Para lo que puedes gastar hoy, mira Inicio.'));
+}
 function PresupuestoScreen(_p) {
   const data = _p.data,
     dp = _p.dp,
@@ -4025,7 +4107,7 @@ function PresupuestoScreen(_p) {
     right: h(HelpBtn, {
       onClick: _p.onHelp
     })
-  }), qp.income > 0 && h('section', {
+  }), h(MoneyPlan, { data }), qp.income > 0 && h('section', {
     'data-tour': 'quincena'
   }, h('div', {
     className: 'b-sh'
