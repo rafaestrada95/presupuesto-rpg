@@ -953,6 +953,12 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-pm-n b,.b-pm-v b{display:block;font-size:.98rem}
 .b-pm-n small,.b-pm-v small{display:block;font-size:.76rem;color:var(--muted);margin-top:1px}
 .b-pm-v{text-align:right}
+
+.b-pm-ant{padding:6px 0;border-bottom:1px dashed var(--border)}
+.b-pm-act{display:flex;gap:8px;margin-top:6px;align-items:center}
+.b-pm-lbl{flex:none;font-size:.8rem;color:var(--muted)}
+.b-pm-sel{flex:1;min-width:0;padding:8px 10px;font:inherit;font-size:.92rem;font-weight:600;text-transform:capitalize;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text)}
+.b-pm-act .b-secondary.sm{flex:none;padding:8px 12px;min-height:0;width:auto}
 </style>
 </head>
 <body>
@@ -4033,7 +4039,7 @@ function planDelMes(data, ym) {
   const m = monthlyModel(data);
   const wm = whereMoney(data, 'normal');
   const curYm = todayISO().slice(0, 7);
-  const ants = (data.antojos || []).filter(a => a && (a.comprado ? String(a.comprado.fecha).slice(0, 7) === ym : (a.q < curYm + '-01' ? curYm : a.q.slice(0, 7)) === ym));
+  const ants = (data.antojos || []).filter(a => a && !(a.pausa && !a.comprado) && (a.comprado ? String(a.comprado.fecha).slice(0, 7) === ym : (a.q < curYm + '-01' ? curYm : a.q.slice(0, 7)) === ym));
   const antojos = ants.reduce((s, a) => s + (a.comprado ? +a.comprado.precio || 0 : antojoPrice(a)), 0);
   const det = k => wm.list.filter(k).flatMap(r => Object.values(r.det).length > 1 ? Object.values(r.det).map(d => ({ n: d.n, v: d.v })) : [{ n: r.n, v: r.v }]);
   const rows = [
@@ -4041,20 +4047,34 @@ function planDelMes(data, ym) {
     { k: 'deudas', n: 'Pagos de deudas', sub: 'Préstamos y planes; lo que pagas de tarjeta ya está en tus gastos', v: m.debts, c: 'var(--violet)', det: det(r => r.k === 'deudas') },
     { k: 'dia', n: 'Día a día', sub: m.source === 'real' ? 'Comida, gasolina, salidas: a tu ritmo real' : 'Comida, gasolina, salidas: estimado', v: m.variable, c: 'var(--sky)', det: det(r => r.k[0] === 'q') },
     { k: 'ahorro', n: 'Ahorro programado', sub: 'Tus seguros de ahorro', v: m.savings, c: '#14B8A6', det: (data.exps || []).filter(x => x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
-    { k: 'antojos', n: 'Antojos', sub: ants.length ? `${ants.length} ${ants.length === 1 ? 'compra planeada' : 'compras planeadas'} este mes` : 'Nada planeado este mes', v: antojos, c: '#E64980', det: ants.map(a => ({ n: antojoName(a) + (a.comprado ? ' (comprado)' : ''), v: a.comprado ? +a.comprado.precio || 0 : antojoPrice(a) })) }
+    { k: 'antojos', ants, n: 'Antojos', sub: ants.length ? `${ants.length} ${ants.length === 1 ? 'compra planeada' : 'compras planeadas'} este mes` : 'Nada planeado este mes', v: antojos, c: '#E64980', det: ants.map(a => ({ n: antojoName(a) + (a.comprado ? ' (comprado)' : ''), v: a.comprado ? +a.comprado.precio || 0 : antojoPrice(a) })) }
   ];
   const usado = rows.reduce((s, r) => s + r.v, 0), libre = m.income - usado;
   const emerGoal = +data.emerGoal || 0, emerSaved = emerSavedOf(data), emerFalta = Math.max(0, (emerGoal || m.income) - emerSaved);
   return { m, rows, usado, libre, income: m.income, emerGoal, emerFalta, emerSaved };
+}
+function antojoToMonth(data, a, ym) {
+  const rooms = antojoRoom(data, a.id).filter(r => r.key.startsWith(ym));
+  const fit = rooms.find(r => r.room >= antojoPrice(a));
+  return (fit || rooms[0] || { key: ym + '-01' }).key;
 }
 function MoneyPlan(_p) {
   const data = _p.data;
   const months = []; { const d = new Date(); for (let i = 0; i < 12; i++) { const x = new Date(d.getFullYear(), d.getMonth() + i, 1); months.push(`${x.getFullYear()}-${pad2(x.getMonth() + 1)}`); } }
   const [ym, setYm] = useState(months[0]);
   const [open, setOpen] = useState(null);
+  const [said, setSaid] = useState('');
   const p = planDelMes(data, ym);
   if (!(p.income > 0)) return null;
+  // Decidir: mover un antojo a otro mes o dejarlo para después, y ver al momento qué cambia
   const mesLargo = k => new Date(+k.slice(0, 4), +k.slice(5) - 1, 1).toLocaleDateString('es-MX', { month: 'long' }) + (+k.slice(0, 4) !== new Date().getFullYear() ? ' ' + k.slice(0, 4) : '');
+  const change = (a, patch, what) => {
+    const next = (data.antojos || []).map(x => x.id === a.id ? { ...x, ...patch } : x);
+    const after = planDelMes({ ...data, antojos: next }, ym);
+    _p.onUpdate({ antojos: next });
+    setSaid(`${what} ${mesLargo(ym).replace(/^./, c => c.toUpperCase())}: ${after.libre >= 0 ? 'te quedan libres' : 'te faltan'} ${fmt(Math.abs(after.libre))} (antes ${p.libre >= 0 ? '' : '−'}${fmt(Math.abs(p.libre))}).`);
+  };
+  const pausados = (data.antojos || []).filter(a => a && a.pausa && !a.comprado);
   const base = Math.max(p.income, p.usado), pct = v => Math.round(v / p.income * 100);
   const all = [...p.rows.filter(r => r.v > 0), p.libre > 0 ? { k: 'libre', n: 'Libre para tu fondo o invertir', v: p.libre, c: 'var(--emerald)' } : null].filter(Boolean);
   // Qué hacer con lo libre: primero el fondo de emergencia, luego invertir
@@ -4077,9 +4097,24 @@ function MoneyPlan(_p) {
           e('span', { className: 'b-pm-dot', style: { background: r.c } }),
           e('span', { className: 'b-pm-n' }, e('b', null, r.n, can && e('span', { className: 'b-wm-chev', 'aria-hidden': 'true' }, open === r.k ? ' ▾' : ' ▸')), e('small', null, r.sub)),
           e('span', { className: 'b-pm-v' }, e('b', { className: 'b-num' + (r.k === 'libre' ? r.v >= 0 ? ' b-ok' : ' b-bad' : '') }, fmt(Math.abs(r.v))), e('small', null, r.v ? `${pct(Math.abs(r.v))}%` : ''))),
-        open === r.k && e('div', { className: 'b-wm-det' }, r.det.sort((a, b) => b.v - a.v).slice(0, 10).map((d, i) => e('div', { key: i, className: 'b-kv' }, e('span', null, d.n), e('span', { className: 'b-num' }, fmt(d.v)))),
+        open === r.k && r.k === 'antojos' ? e('div', { className: 'b-wm-det' },
+          e('p', { className: 'b-note', style: { margin: '0 0 6px' } }, 'Decide aquí: cámbialo de mes o déjalo para después, y mira cómo cambia tu mes.'),
+          r.ants.map(a => e('div', { key: a.id, className: 'b-pm-ant' },
+            e('div', { className: 'b-kv' }, e('span', null, antojoName(a)), e('span', { className: 'b-num' }, fmt(a.comprado ? +a.comprado.precio || 0 : antojoPrice(a)))),
+            a.comprado ? e('small', { className: 'b-ok' }, 'Ya lo compraste') : e('div', { className: 'b-pm-act' },
+              e('span', { className: 'b-pm-lbl' }, 'Comprarlo en'),
+              e('select', { className: 'b-pm-sel', 'aria-label': `Mes para ${antojoName(a)}`, value: a.q.slice(0, 7) < months[0] ? months[0] : a.q.slice(0, 7), onChange: ev => change(a, { q: antojoToMonth(data, a, ev.target.value) }, `${antojoName(a)} pasó a ${mesLargo(ev.target.value)}.`) },
+                months.map(k => e('option', { key: k, value: k }, mesLargo(k)))),
+              e('button', { className: 'b-secondary sm', onClick: () => change(a, { pausa: true }, `${antojoName(a)}: mejor no por ahora.`) }, 'Mejor no')))))
+        : open === r.k && e('div', { className: 'b-wm-det' }, r.det.sort((a, b) => b.v - a.v).slice(0, 10).map((d, i) => e('div', { key: i, className: 'b-kv' }, e('span', null, d.n), e('span', { className: 'b-num' }, fmt(d.v)))),
           r.det.length > 10 && e('p', { className: 'b-note', style: { margin: '4px 0 0' } }, `y ${r.det.length - 10} más`)));
     })),
+    said && e('p', { className: 'b-note good', role: 'status' }, said),
+    pausados.length > 0 && e(More, { title: `Mejor no por ahora (${pausados.length}) · ${fmt(pausados.reduce((s, a) => s + antojoPrice(a), 0))}` },
+      e('p', { className: 'b-note', style: { marginTop: 0 } }, 'No cuentan en tu plan. Si cambias de opinión, regrésalos a un mes.'),
+      pausados.map(a => e('div', { key: a.id, className: 'b-pm-ant' },
+        e('div', { className: 'b-kv' }, e('span', null, antojoName(a)), e('span', { className: 'b-num' }, fmt(antojoPrice(a)))),
+        e('div', { className: 'b-pm-act' }, e('button', { className: 'b-secondary sm', onClick: () => change(a, { pausa: false, q: antojoToMonth(data, a, ym) }, `${antojoName(a)} regresó a ${mesLargo(ym)}.`) }, `Regresar a ${mesLargo(ym)}`))))),
     e('p', { className: 'b-note ' + (p.libre <= 0 ? 'warn' : 'good') }, tip),
     e('p', { className: 'b-note', style: { marginTop: 4 } }, 'Es tu plan de un mes normal: lo que gastas en el día a día sale de tu ritmo. Para lo que puedes gastar hoy, mira Inicio.'));
 }
@@ -4107,7 +4142,7 @@ function PresupuestoScreen(_p) {
     right: h(HelpBtn, {
       onClick: _p.onHelp
     })
-  }), h(MoneyPlan, { data }), qp.income > 0 && h('section', {
+  }), h(MoneyPlan, { data, onUpdate: _p.onUpdate }), qp.income > 0 && h('section', {
     'data-tour': 'quincena'
   }, h('div', {
     className: 'b-sh'
@@ -6770,7 +6805,7 @@ const qNext = key => { const [y, m, d] = key.split('-').map(Number); return d ==
 const antojoPrice = a => { const alt = (a.alt || []).find(x => x.n === a.elegido); return +(alt ? alt.precio : a.precio) || 0; };
 const antojoName = a => a.elegido && (a.alt || []).some(x => x.n === a.elegido) ? a.elegido : a.n;
 function antojosPlan(data) {
-  const items = (data.antojos || []).filter(a => a && a.n && a.q);
+  const items = (data.antojos || []).filter(a => a && a.n && a.q && !(a.pausa && !a.comprado));
   const cur = qKeyOf(todayISO());
   const pending = items.filter(a => !a.comprado).map(a => ({ a, effQ: a.q < cur ? cur : a.q, late: a.q < cur }));
   const lastQ = items.reduce((m, a) => a.q > m ? a.q : m, cur);
@@ -6805,7 +6840,7 @@ function antojosSpread(data, share) {
   const colchon = Math.max(0, ...qs.slice(1).map(q => q.variable));
   const cap = qs.map((q, i) => Math.max(0, Math.min(...qs.slice(i).map(x => x.end)) - colchon) * share);
   const used = qs.map(() => 0); // lo planeado acumulado en cada quincena
-  const pending = (data.antojos || []).filter(a => a && !a.comprado && a.q);
+  const pending = (data.antojos || []).filter(a => a && !a.comprado && a.q && !a.pausa);
   // Primero los de fecha fija (p. ej. un regalo), en su quincena; luego los demás en el orden de tu lista
   const byQ = (a, b) => a.q < b.q ? -1 : a.q > b.q ? 1 : 0;
   const order = [...pending.filter(a => a.fija).sort(byQ), ...pending.filter(a => !a.fija).sort(byQ)];
@@ -6844,7 +6879,7 @@ function antojoRoom(data, excludeId) {
   const sim = simulateQuincenas(data, 26).quincenas;
   const qs = sim.map(q => ({ key: `${q.y}-${pad2(q.mo + 1)}-${q.half === 1 ? '01' : '16'}`, end: q.end, variable: q.variable }));
   const colchon = Math.max(0, ...qs.slice(1).map(q => q.variable));
-  const pend = (data.antojos || []).filter(a => a && !a.comprado && a.q && a.id !== excludeId).map(a => ({ q: a.q < cur ? cur : a.q, v: antojoPrice(a) }));
+  const pend = (data.antojos || []).filter(a => a && !a.comprado && a.q && !a.pausa && a.id !== excludeId).map(a => ({ q: a.q < cur ? cur : a.q, v: antojoPrice(a) }));
   const libre = qs.map((q, i) => Math.max(0, Math.min(...qs.slice(i).map(x => x.end)) - colchon) - pend.filter(p => p.q <= q.key).reduce((s, p) => s + p.v, 0));
   // libre: lo que sobra (o falta) en esa quincena con lo planeado; room: lo que cabe ahí sin dejar corta ninguna siguiente
   return qs.map((q, i) => ({ key: q.key, libre: libre[i], room: Math.min(...libre.slice(i)) }));
@@ -6900,6 +6935,7 @@ function AntojoSheet(_p) {
       e('div', { className: 'b-paywith', role: 'group', 'aria-label': 'Cómo pagaste' }, [['debit', 'Débito'], ['cash', 'Efectivo'], ['card', 'Tarjeta']].filter(m => m[0] !== 'card' || cards.length).map(m => e('button', { key: m[0], className: method === m[0] ? 'on' : '', onClick: () => setMethod(m[0]) }, m[1]))),
       method === 'card' && cards.length > 1 && e('div', { className: 'b-cardpick' }, cards.map(c => e('button', { key: c.id, className: cardId === c.id ? 'on' : '', onClick: () => setCardId(c.id) }, c.name))),
       e('button', { className: 'b-primary', style: { marginTop: 12 }, disabled: !(+precio > 0), onClick: () => _p.onBuy(a, +precio, method, cardId) }, `Lo compré: ${fmt(+precio || 0)}`)),
+    !a.comprado && e('button', { className: 'b-secondary wide', style: { marginTop: 10 }, onClick: () => { _p.onUpdate(a.pausa ? { ...a, pausa: false, q: a.q < qKeyOf(todayISO()) ? qNext(qKeyOf(todayISO())) : a.q } : { ...a, pausa: true }); _p.onClose(); } }, a.pausa ? 'Volver a planearlo' : 'Mejor no por ahora (no cuenta en tu plan)'),
     e(More, { title: 'Cambiar precio o borrar' },
       e(Field, { label: 'Precio planeado', value: f.precio, ph: '$0', onChange: v => setF({ ...f, precio: v }) }),
       e('div', { className: 'b-form-btns' }, e('button', { className: 'b-primary sm', disabled: !(+f.precio > 0), onClick: () => { _p.onUpdate({ ...a, precio: Math.round(+f.precio) }); _p.onClose(); } }, 'Guardar precio')),
@@ -6937,7 +6973,7 @@ function AntojosSection(_p) {
   };
   return e('section', { 'data-tour': 'antojos' },
     e('div', { className: 'b-sh' }, e('h2', null, 'Antojos')),
-    !plan.items.length ? e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Planea lo que quieres comprar y en qué quincena. Budgy te dice si te alcanza sin tocar tus pagos y cómo vas.') :
+    !plan.items.length && !list.some(a => a.pausa && !a.comprado) ? e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Planea lo que quieres comprar y en qué quincena. Budgy te dice si te alcanza sin tocar tus pagos y cómo vas.') :
     e(React.Fragment, null,
       e('div', { className: 'b-strip' },
         e('div', null, e('div', { className: 'k' }, 'Tu lista'), e('div', { className: 'v' }, moneyShort(plan.total))),
@@ -6957,6 +6993,13 @@ function AntojosSection(_p) {
             e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, antojoName(a)), e('div', { className: 'b-d' }, [a.cat, a.fija && !a.comprado ? 'fecha fija' : '', a.comprado ? `comprado el ${fmtDate(a.comprado.fecha)}` : a.q < plan.cur ? `tocaba el ${qLabel(a.q)}` : '', a.imp && !a.comprado ? 'sin envío ni impuestos' : '', (a.alt || []).length && !a.comprado ? 'toca para elegir' : ''].filter(Boolean).join(' · '))),
             e('span', { className: 'b-n b-num' + (a.comprado ? ' b-ok' : '') }, fmt(a.comprado ? +a.comprado.precio : antojoPrice(a)))))));
       }),
+      list.some(a => a.pausa && !a.comprado) && e('div', { className: 'b-ant-q' },
+        e('div', { className: 'b-ant-h' }, e('b', null, 'Mejor no por ahora'), e('span', { className: 'b-num' }, fmt(list.filter(a => a.pausa && !a.comprado).reduce((s, a) => s + antojoPrice(a), 0)))),
+        e('div', { className: 'b-d' }, 'No cuentan en tu plan. Tócalos para volver a planearlos.'),
+        e('div', { className: 'b-rows' }, list.filter(a => a.pausa && !a.comprado).map(a => e('button', { key: a.id, onClick: () => setOpen(a.id) },
+          e(CatIcon, { c: { fg: '#8A8F98', bg: 'rgba(138,143,152,.14)', p: ANTOJO_IC } }),
+          e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, antojoName(a)), e('div', { className: 'b-d' }, a.cat)),
+          e('span', { className: 'b-n b-num' }, fmt(antojoPrice(a))))))),
       e('p', { className: 'b-note' }, `«Lo seguro» es lo que puedes gastar sin que ninguna quincena siguiente quede en negativo, dejando un colchón de ${fmt(plan.colchon)} (una quincena de tu día a día). No cuenta tu fondo de emergencia ni lo que quieras invertir.`)),
     plan.pendiente > 0 && !arrange && e('button', { className: 'b-secondary wide', style: { marginTop: 12 }, onClick: () => setArrange(true) }, 'Acomodar en el año'),
     plan.pendiente > 0 && arrange && e('div', { className: 'b-form' },
