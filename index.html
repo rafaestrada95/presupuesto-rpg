@@ -967,6 +967,12 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-stmt-row{display:flex;align-items:center;gap:10px}
 .b-stmt-row .b-stmt-n{flex:1}
 .b-stmt-row .b-in{width:110px;text-align:right}
+
+.b-miniplan{display:block;width:100%;text-align:left;background:var(--surface);border:0;border-radius:14px;padding:10px 14px 12px;margin:10px 0 0;color:var(--text);font:inherit}
+.b-miniplan-h{display:flex;justify-content:space-between;font-size:.9rem;margin-bottom:8px;color:var(--muted)}
+.b-miniplan-h b{color:var(--text)}
+.b-miniplan-h .b-ok b{color:var(--good)}
+.b-pm-bar.sm{height:10px}
 </style>
 </head>
 <body>
@@ -3572,6 +3578,14 @@ function homeNudges(data) {
     out.push({ k: 'estado', t: '¿Ya cargaste tu estado de cuenta?', d: 'Si no anotas cada compra con tarjeta, carga el total del mes por categoría en un paso. Es lo que más ayuda a que tus números cuadren.', b: 'Cargar' });
   return out;
 }
+function MiniPlan(_p) {
+  const ym = todayISO().slice(0, 7), p = planDelMes(_p.data, ym);
+  if (!(p.income > 0)) return null;
+  const all = [...p.rows.filter(r => r.v > 0), p.libre > 0 ? { k: 'libre', v: p.libre, c: 'var(--emerald)' } : null].filter(Boolean), base = Math.max(p.income, p.usado);
+  return h('button', { className: 'b-miniplan', onClick: _p.onOpen, 'aria-label': 'Ver tu plan del mes' },
+    h('div', { className: 'b-miniplan-h' }, h('span', null, 'Tu mes: entran ', h('b', { className: 'b-num' }, moneyShort(p.income))), h('span', { className: p.libre >= 0 ? 'b-ok' : 'b-bad' }, p.libre >= 0 ? 'libre ' : 'faltan ', h('b', { className: 'b-num' }, moneyShort(Math.abs(p.libre))), ' ›')),
+    h('div', { className: 'b-pm-bar sm', 'aria-hidden': 'true' }, all.map(r => h('i', { key: r.k, style: { width: (r.v / base * 100) + '%', background: r.c } }))));
+}
 function HomeScreen(_p) {
   const [commitOpen, setCommitOpen] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
@@ -3764,7 +3778,7 @@ function HomeScreen(_p) {
     className: 'b-num'
   }, fmt(credit.owed)))), h('span', {
     className: 'b-credtag'
-  }, 'No es tu dinero')), changeOpen && showChange && h(ChangeSheet, {
+  }, 'No es tu dinero')), h(MiniPlan, { data, onOpen: () => _p.onTab('presupuesto') }), changeOpen && showChange && h(ChangeSheet, {
     prev: snapPrev,
     now: snapNow,
     since: sinceLabel,
@@ -4153,7 +4167,7 @@ function MoneyPlan(_p) {
         e('div', { className: 'b-pm-act' }, e('button', { className: 'b-secondary sm', onClick: () => change(a, { pausa: false, q: antojoToMonth(data, a, ym) }, `${antojoName(a)} regresó a ${mesLargo(ym)}.`) }, `Regresar a ${mesLargo(ym)}`))))),
     e('p', { className: 'b-note ' + (p.libre <= 0 ? 'warn' : 'good') }, tip),
     p.libre > p.income * 0.25 && e('p', { className: 'b-note warn' }, `Ojo: ${fmt(p.libre)} libres al mes es mucho. Si a fin de mes no los ves juntos en tu cuenta, se están yendo en gastos que no anotas (tarjetas, transferencias, efectivo). Anótalos para que este plan sea real.`),
-    e('p', { className: 'b-note', style: { marginTop: 4 } }, 'Es tu plan de un mes normal: lo que gastas en el día a día sale de tu ritmo. Para lo que puedes gastar hoy, mira Inicio.'));
+    e('p', { className: 'b-cap', style: { marginTop: 4 } }, 'Un mes normal, con tu ritmo de gasto. Lo de hoy está en Inicio.'));
 }
 function PresupuestoScreen(_p) {
   const data = _p.data,
@@ -4179,34 +4193,7 @@ function PresupuestoScreen(_p) {
     right: h(HelpBtn, {
       onClick: _p.onHelp
     })
-  }), h(MoneyPlan, { data, onUpdate: _p.onUpdate }), qp.income > 0 && h('section', {
-    'data-tour': 'quincena'
-  }, h('div', {
-    className: 'b-sh'
-  }, h('h2', null, 'Tu quincena de ', fmt(qp.income))), h('div', {
-    className: 'b-plan',
-    'aria-hidden': 'true'
-  }, segs.filter((x, i) => x[1] > 0 && (i < 3 || qp.rest > 0)).map(x => h('i', {
-    key: x[0],
-    style: {
-      width: w(x[1]),
-      background: x[2]
-    }
-  }))), h('div', {
-    className: 'b-legend b-legend4'
-  }, segs.map(x => h('div', {
-    key: x[0]
-  }, h('span', {
-    style: {
-      background: x[2]
-    }
-  }), x[0], h('b', {
-    className: 'b-num'
-  }, fmt(x[1]))))), h('p', {
-    className: 'b-note'
-  }, 'Así se reparte tu quincena completa, contando lo que ya pagaste y tu ritmo normal de gasto. Lo que tienes libre hoy está en Inicio.'), pred && h('p', {
-    className: 'b-note' + (pred.type === 'warn' ? ' warn' : '')
-  }, pred.msg)), h(WhereMoney, {
+  }), h(MoneyPlan, { data, onUpdate: _p.onUpdate }), h(WhereMoney, {
     data: data
   }), (() => {
     const hm = hormigaMonth(data);
@@ -4220,12 +4207,12 @@ function PresupuestoScreen(_p) {
     }, `Este mes: ${fmt(hm.total)} en ${hm.count} compras chicas (café, plataformas, antojos de menos de ${fmt(HORMIGA_MAX)}). A este ritmo son unos `, h('b', null, fmt(hm.year)), ' al año.'), hm.top.length > 0 && h('p', {
       className: 'b-note'
     }, 'Lo que más pesa: ', hm.top.map(t => `${t[0]} ${fmt(t[1])}`).join(' · ')));
-  })(), h(Rule503020, {
-    data: data
-  }), h(HealthNative, {
+  })(), h(HealthNative, {
     data: data,
     dp: dp,
     game: _p.game
+  }), h(Rule503020, {
+    data: data
   }), h(TipsNative, {
     data: data,
     dp: dp
@@ -4303,6 +4290,9 @@ function SavingsSection(_p) {
     e('div', { className: 'b-sh' }, e('h2', null, 'Tu ahorro programado')),
     e('div', { className: 'b-debt-sum' }, e('span', { className: 'b-amount sm' }, e(Money, { n: total })),
       e('span', { className: 'b-cap' }, gain >= 1 ? `acumulado · ${fmt(gain)} son rendimientos` : `acumulado · sumas ${fmt(monthly)} al mes`)),
+    !edit && rows.some(r => !r.a.fromBase) && e('div', { className: 'b-nudge' }, e('b', null, '¿Cuánto llevas en tus seguros?'),
+      e('p', null, 'Ponlo una vez (viene en tu estado de cuenta). Así tu patrimonio es real y ves cuánto te rinden.'),
+      e('button', { className: 'b-secondary', onClick: () => { const r = rows.find(r => !r.a.fromBase); setEdit({ id: r.x.id, v: '', rate: r.x.rate ? String(r.x.rate) : '' }); } }, 'Ponerlo ahora')),
     e('div', { className: 'b-rows' }, rows.map(({ x, a }) => {
       const card = expCard(x, data);
       return edit && edit.id === x.id ? e('div', { key: x.id, className: 'b-form' },
@@ -6679,8 +6669,8 @@ const TOUR_STEPS = [
   { k: 'anotar', tab: 'inicio', t: 'Anota cada gasto', d: '¿Gastaste algo? Toca aquí, escribe cuánto y elige en qué fue. Listo.' },
   { k: 'gastado', tab: 'movs', t: 'Todo lo que has gastado', d: 'Arriba, cuánto llevas este mes. Abajo, cada gasto: tócalo para corregirlo o borrarlo.',
     empty: d => !spendTx(d).length, ed: 'Aquí verás cuánto llevas gastado y cada gasto, del más nuevo al más viejo. Se llena cuando usas «Anotar».' },
-  { k: 'quincena', tab: 'presupuesto', t: 'Cómo se reparte tu quincena', d: 'Cuánto se va en pagos fijos, deudas y gasto diario, y cuánto te sobra.',
-    ed: 'Aquí verás cómo se reparte tu quincena. Primero dinos cuánto ganas: toca tu inicial, arriba en Inicio.' },
+  { k: 'plan-mes', tab: 'presupuesto', t: 'Tu plan del mes', d: 'Lo que te entra y a dónde va: fijos, día a día, ahorro, antojos y lo libre. Elige el mes arriba y toca un renglón para ver el detalle o mover antojos.',
+    empty: d => !((+d.q1 || 0) + (+d.q2 || 0) > 0), ed: 'Aquí verás tu mes completo: lo que te entra y a dónde va. Primero dinos cuánto ganas: toca tu inicial, arriba en Inicio.' },
   { k: 'categorias', tab: 'presupuesto', t: '¿A dónde se va tu dinero?', d: 'Todo lo que salió este mes por categoría: pagos fijos, gastos, deudas y lo que salió sin anotar. Toca una para ver en qué exactamente.',
     ed: 'Cuando anotes gastos, aquí verás cuánto va en comida, súper, transporte y más.' },
   { k: 'regla', tab: 'presupuesto', t: 'La regla 50/30/20', d: 'Una guía sencilla: la mitad para lo necesario, 30% para gustos y 20% para ahorrar.',
@@ -7038,6 +7028,8 @@ function AntojosSection(_p) {
   const groups = {};
   plan.items.forEach(a => { const k = !a.comprado && a.q < plan.cur ? plan.cur : a.q; (groups[k] = groups[k] || []).push(a); });
   const keys = Object.keys(groups).sort();
+  const [allQ, setAllQ] = useState(false);
+  const compact = !allQ && plan.items.length > 8 && keys.length > 2;
   const cur = open && list.find(a => a.id === open);
   const importIt = () => {
     const got = parseAntojos(code);
@@ -7062,7 +7054,7 @@ function AntojosSection(_p) {
       freed && e('p', { className: 'b-note good', role: 'status' }, freed),
       (plan.adelantado > 0 || plan.atrasado > 0) && e('p', { className: 'b-note' + (plan.atrasado > 0 ? ' warn' : ' good') },
         [plan.adelantado > 0 ? `Vas adelantado: compraste ${fmt(plan.adelantado)} antes de su quincena.` : '', plan.atrasado > 0 ? `Vas atrasado: ${fmt(plan.atrasado)} que tocaban antes de hoy siguen pendientes (se movieron a esta quincena).` : ''].filter(Boolean).join(' ')),
-      keys.map(k => {
+      (compact ? keys.slice(0, 2) : keys).map(k => {
         const r = plan.byKey[k], its = groups[k], due = its.filter(a => !a.comprado).reduce((s, a) => s + antojoPrice(a), 0);
         return e('div', { key: k, className: 'b-ant-q' },
           e('div', { className: 'b-ant-h' }, e('b', null, `Quincena del ${qLabel(k, true)}`), e('span', { className: 'b-num' }, fmt(its.reduce((s, a) => s + (a.comprado ? +a.comprado.precio : antojoPrice(a)), 0)))),
@@ -7073,6 +7065,8 @@ function AntojosSection(_p) {
             e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, antojoName(a)), e('div', { className: 'b-d' }, [a.cat, a.fija && !a.comprado ? 'fecha fija' : '', a.comprado ? `comprado el ${fmtDate(a.comprado.fecha)}` : a.q < plan.cur ? `tocaba el ${qLabel(a.q)}` : '', a.imp && !a.comprado ? 'sin envío ni impuestos' : '', (a.alt || []).length && !a.comprado ? 'toca para elegir' : ''].filter(Boolean).join(' · '))),
             e('span', { className: 'b-n b-num' + (a.comprado ? ' b-ok' : '') }, fmt(a.comprado ? +a.comprado.precio : antojoPrice(a)))))));
       }),
+      compact && e('button', { className: 'b-secondary wide', style: { marginTop: 10 }, onClick: () => setAllQ(true) }, `Ver toda la lista (${keys.length - 2} quincenas más · ${plan.items.filter(a => !a.comprado && keys.slice(2).includes(a.q < plan.cur ? plan.cur : a.q)).length} antojos)`),
+      !compact && keys.length > 2 && plan.items.length > 8 && e('button', { className: 'b-textbtn', onClick: () => setAllQ(false) }, 'Ver menos'),
       list.some(a => a.pausa && !a.comprado) && e('div', { className: 'b-ant-q' },
         e('div', { className: 'b-ant-h' }, e('b', null, 'Mejor no por ahora'), e('span', { className: 'b-num' }, fmt(list.filter(a => a.pausa && !a.comprado).reduce((s, a) => s + antojoPrice(a), 0)))),
         e('div', { className: 'b-d' }, 'No cuentan en tu plan. Tócalos para volver a planearlos.'),
@@ -7080,7 +7074,7 @@ function AntojosSection(_p) {
           e(CatIcon, { c: { fg: '#8A8F98', bg: 'rgba(138,143,152,.14)', p: ANTOJO_IC } }),
           e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, antojoName(a)), e('div', { className: 'b-d' }, a.cat)),
           e('span', { className: 'b-n b-num' }, fmt(antojoPrice(a))))))),
-      e('p', { className: 'b-note' }, `«Lo seguro» es lo que puedes gastar sin que ninguna quincena siguiente quede en negativo, dejando un colchón de ${fmt(plan.colchon)} (una quincena de tu día a día). No cuenta tu fondo de emergencia ni lo que quieras invertir.`)),
+      e(More, { title: '¿Qué es «te alcanza»?' }, e('p', { className: 'b-note', style: { marginTop: 0 } }, `«Lo seguro» es lo que puedes gastar sin que ninguna quincena siguiente quede en negativo, dejando un colchón de ${fmt(plan.colchon)} (una quincena de tu día a día). No cuenta tu fondo de emergencia ni lo que quieras invertir.`))),
     plan.pendiente > 0 && !arrange && e('button', { className: 'b-secondary wide', style: { marginTop: 12 }, onClick: () => setArrange(true) }, 'Acomodar en el año'),
     plan.pendiente > 0 && arrange && e('div', { className: 'b-form' },
       e('div', { className: 'b-ant-h' }, e('b', null, 'Acomodar en el año'), e('button', { className: 'b-textbtn', onClick: () => { setArrange(false); setShare(null); } }, 'Cerrar')),

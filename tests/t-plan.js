@@ -10,7 +10,7 @@ run(async ({ p, ok, load }) => {
   await p.click('.b-tab:has-text("Presupuesto")'); await p.waitForTimeout(400);
   const T = () => p.textContent('[data-tour="plan-mes"]').then(t => t.replace(/\s+/g, ' '));
   let t = await T();
-  ok('arriba en Presupuesto', await p.evaluate(() => { const a = document.querySelector('[data-tour="plan-mes"]'), b = document.querySelector('[data-tour="quincena"]'); return !!(a && b && a.compareDocumentPosition(b) & 4); }), true);
+  ok('arriba en Presupuesto', await p.evaluate(() => { const a = document.querySelector('[data-tour="plan-mes"]'), b = document.querySelector('[data-tour="categorias"]'); return !!(a && b && a.compareDocumentPosition(b) & 4); }), true);
   ok('te entran', /En diciembre te entran\$105,000/.test(t), true);
   ok('fijos sin el ahorro', /Gastos fijos.*?\$17,000/.test(t), true);
   ok('ahorro aparte', /Ahorro programado.*?\$13,570/.test(t), true);
