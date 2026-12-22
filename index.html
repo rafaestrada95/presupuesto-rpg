@@ -917,6 +917,14 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-ant-q{margin-top:16px}
 .b-ant-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .b-ant-q .b-rows{margin-top:6px}
+
+.b-qpick{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 8px;margin:4px -2px 0;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.b-qc{flex:none;scroll-snap-align:start;min-width:96px;padding:8px 10px;border-radius:12px;background:var(--surface);color:var(--text);text-align:left;border:2px solid transparent;font:inherit}
+.b-qc b{display:block;font-size:.95rem}
+.b-qc small{display:block;font-size:.74rem;color:var(--muted);margin-top:2px}
+.b-qc.ok small{color:var(--emerald)}
+.b-qc.no small{color:var(--mango)}
+.b-qc.on{border-color:var(--indigo);background:var(--bg)}
 </style>
 </head>
 <body>
@@ -6720,20 +6728,46 @@ function parseAntojos(txt) {
     }));
   } catch (err) { return null; }
 }
+function antojoRoom(data, excludeId) {
+  const cur = qKeyOf(todayISO());
+  const sim = simulateQuincenas(data, 26).quincenas;
+  const qs = sim.map(q => ({ key: `${q.y}-${pad2(q.mo + 1)}-${q.half === 1 ? '01' : '16'}`, end: q.end, variable: q.variable }));
+  const colchon = Math.max(0, ...qs.slice(1).map(q => q.variable));
+  const pend = (data.antojos || []).filter(a => a && !a.comprado && a.q && a.id !== excludeId).map(a => ({ q: a.q < cur ? cur : a.q, v: antojoPrice(a) }));
+  const libre = qs.map((q, i) => Math.max(0, Math.min(...qs.slice(i).map(x => x.end)) - colchon) - pend.filter(p => p.q <= q.key).reduce((s, p) => s + p.v, 0));
+  // libre: lo que sobra (o falta) en esa quincena con lo planeado; room: lo que cabe ahí sin dejar corta ninguna siguiente
+  return qs.map((q, i) => ({ key: q.key, libre: libre[i], room: Math.min(...libre.slice(i)) }));
+}
+// Elegir quincena con un toque: cada tarjeta dice si cabe y cuánto te queda (o cuánto falta)
+function QPicker(_p) {
+  const price = +_p.price || 0, rooms = _p.rooms;
+  const first = price > 0 ? rooms.find(r => r.room >= price) : null;
+  // Si una quincena más adelante ya no alcanza, nada cabe antes de ella: dilo con su causa
+  const short = rooms.find(r => r.libre < 0);
+  return e('div', null,
+    short && e('p', { className: 'b-note warn', style: { margin: '0 0 4px' } }, `Ojo: la quincena del ${qLabel(short.key, true)} ya no alcanza (te faltan ${fmt(-short.libre)}${_p.shortWhy ? ': ' + _p.shortWhy(short.key) : ''}). Por eso antes de ella no cabe nada más. Revisa esa primero.`),
+    e('div', { className: 'b-qpick', role: 'listbox', 'aria-label': 'Quincena' }, rooms.map(r => {
+      const fits = r.room >= price, on = _p.value === r.key;
+      return e('button', { key: r.key, role: 'option', 'aria-selected': on, className: 'b-qc' + (on ? ' on' : '') + (price > 0 ? fits ? ' ok' : ' no' : ''), onClick: () => _p.onPick(r.key) },
+        e('b', null, qLabel(r.key)), e('small', null, price > 0 ? fits ? `cabe · quedan ${moneyShort(r.room - price)}` : `faltan ${moneyShort(price - Math.max(0, r.room))}` : `libre ${moneyShort(Math.max(0, r.room))}`));
+    })),
+    price > 0 && e('button', { className: 'b-textbtn', onClick: () => first && _p.onPick(first.key), disabled: !first }, first ? `¿Cuándo me alcanza? Desde el ${qLabel(first.key, true)}` : 'No cabe en el próximo año'));
+}
 const ANTOJO_IC = '<path d="M5 8.5h14l-1.2 11a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3zM9 8.5V7a3 3 0 0 1 6 0v1.5"/>';
 function AntojoSheet(_p) {
   const a = _p.a, data = _p.data, cards = (data.debts || []).filter(d => d.type === 'tarjeta');
   const [precio, setPrecio] = useState(String(antojoPrice(a)));
   const [method, setMethod] = useState('debit');
   const [cardId, setCardId] = useState(cards[0] ? cards[0].id : '');
-  const [edit, setEdit] = useState(false);
-  const [f, setF] = useState({ precio: String(a.precio), q: a.q });
-  const opts = []; for (let k = qKeyOf(todayISO()), i = 0; i < 26; k = qNext(k), i++) opts.push(k);
-  if (!opts.includes(a.q)) opts.unshift(a.q);
+  const [moved, setMoved] = useState('');
+  const [f, setF] = useState({ precio: String(a.precio) });
   return e(Sheet, { title: antojoName(a), label: 'Antojo', onClose: _p.onClose },
     e('p', { className: 'b-note', style: { marginTop: 0 } }, `${a.cat} · planeado para la quincena del ${qLabel(a.q, true)}`, a.fija ? ' · fecha fija' : '', a.imp ? ' · precio de tienda fuera de México: falta envío e impuestos' : '', a.nota ? ` · ${a.nota}` : ''),
     (a.alt || []).length > 0 && !a.comprado && e('div', { className: 'b-field' }, '¿Cuál vas a comprar?', e('div', { className: 'b-chips' },
       a.alt.map(x => e('button', { key: x.n, className: 'b-chip' + (a.elegido === x.n ? ' on' : ''), onClick: () => { _p.onUpdate({ ...a, elegido: x.n }); setPrecio(String(x.precio)); } }, `${x.n} · ${fmt(x.precio)}`)))),
+    !a.comprado && e('div', { className: 'b-field' }, '¿Cuándo lo compras?', e(QPicker, { rooms: antojoRoom(data, a.id), price: antojoPrice(a), value: a.q, shortWhy: k => (data.antojos || []).filter(x => !x.comprado && x.id !== a.id && x.q === k).map(antojoName).join(', '), onPick: q => { _p.onUpdate({ ...a, q }); setMoved(`Listo: la quincena del ${qLabel(q, true)}.`); } }),
+      moved && e('p', { className: 'b-note good', role: 'status', style: { margin: '4px 0 0' } }, moved),
+      e(Switch, { title: 'Fecha fija', sub: 'Si es para una fecha (p. ej. un regalo), «Acomodar en el año» no la mueve.', on: !!a.fija, onToggle: () => _p.onUpdate({ ...a, fija: !a.fija }) })),
     a.comprado ? e(React.Fragment, null,
       e('div', { className: 'b-paid' }, e(Icon, { d: IC.check }), e('span', null, `Lo compraste el ${fmtDate(a.comprado.fecha)} por ${fmt(a.comprado.precio)}`)),
       e('p', { className: 'b-note' }, 'Quedó en tus movimientos, en la categoría Antojos.'),
@@ -6743,11 +6777,9 @@ function AntojoSheet(_p) {
       e('div', { className: 'b-paywith', role: 'group', 'aria-label': 'Cómo pagaste' }, [['debit', 'Débito'], ['cash', 'Efectivo'], ['card', 'Tarjeta']].filter(m => m[0] !== 'card' || cards.length).map(m => e('button', { key: m[0], className: method === m[0] ? 'on' : '', onClick: () => setMethod(m[0]) }, m[1]))),
       method === 'card' && cards.length > 1 && e('div', { className: 'b-cardpick' }, cards.map(c => e('button', { key: c.id, className: cardId === c.id ? 'on' : '', onClick: () => setCardId(c.id) }, c.name))),
       e('button', { className: 'b-primary', style: { marginTop: 12 }, disabled: !(+precio > 0), onClick: () => _p.onBuy(a, +precio, method, cardId) }, `Lo compré: ${fmt(+precio || 0)}`)),
-    e(More, { title: 'Cambiar precio, quincena o borrar' },
+    e(More, { title: 'Cambiar precio o borrar' },
       e(Field, { label: 'Precio planeado', value: f.precio, ph: '$0', onChange: v => setF({ ...f, precio: v }) }),
-      e(Switch, { title: 'Fecha fija', sub: '«Repartir en el año» no la mueve (p. ej. un regalo con fecha).', on: !!a.fija, onToggle: () => _p.onUpdate({ ...a, fija: !a.fija }) }),
-      e('label', { className: 'b-field' }, 'Quincena', e('select', { className: 'b-in text', value: f.q, onChange: ev => setF({ ...f, q: ev.target.value }) }, opts.map(k => e('option', { key: k, value: k }, 'Del ' + qLabel(k, true))))),
-      e('div', { className: 'b-form-btns' }, e('button', { className: 'b-primary sm', disabled: !(+f.precio > 0), onClick: () => { _p.onUpdate({ ...a, precio: Math.round(+f.precio), q: f.q }); _p.onClose(); } }, 'Guardar')),
+      e('div', { className: 'b-form-btns' }, e('button', { className: 'b-primary sm', disabled: !(+f.precio > 0), onClick: () => { _p.onUpdate({ ...a, precio: Math.round(+f.precio) }); _p.onClose(); } }, 'Guardar precio')),
       e('div', { className: 'b-sheet-foot' }, e(ConfirmDelete, { label: 'Borrar de mi lista', onYes: () => _p.onDelete(a) }))));
 }
 function AntojosSection(_p) {
@@ -6760,6 +6792,8 @@ function AntojosSection(_p) {
   const [freed, setFreed] = useState('');
   const plan = antojosPlan(data);
   const spread = share ? antojosSpread(data, share) : null;
+  const rooms = antojoRoom(data, null), roomOf = Object.fromEntries(rooms.map(r => [r.key, r]));
+  const [arrange, setArrange] = useState(false);
   const list = data.antojos || [];
   const save = next => _p.onUpdate({ antojos: next });
   const groups = {};
@@ -6788,33 +6822,31 @@ function AntojosSection(_p) {
         const r = plan.byKey[k], its = groups[k], due = its.filter(a => !a.comprado).reduce((s, a) => s + antojoPrice(a), 0);
         return e('div', { key: k, className: 'b-ant-q' },
           e('div', { className: 'b-ant-h' }, e('b', null, `Quincena del ${qLabel(k, true)}`), e('span', { className: 'b-num' }, fmt(its.reduce((s, a) => s + (a.comprado ? +a.comprado.precio : antojoPrice(a)), 0)))),
-          due > 0 && (r ? e('div', { className: 'b-d ' + (r.falta > 0 ? 'b-warn-t' : 'b-ok') }, r.falta > 0 ? `Te faltarían ${fmt(r.falta)}: lo seguro hasta esta quincena es ${fmt(r.seguro)} y lo planeado ${fmt(r.plan)}.` : `Te alcanza: lo seguro hasta esta quincena es ${fmt(r.seguro)} y lo planeado ${fmt(r.plan)}.`) :
-            e('div', { className: 'b-d' }, 'Muy lejos para proyectarla todavía.')),
+          due > 0 && (roomOf[k] ? e('div', { className: 'b-d ' + (roomOf[k].libre < 0 ? 'b-warn-t' : 'b-ok') }, roomOf[k].libre < 0 ? `No alcanza: te faltan ${fmt(-roomOf[k].libre)}. Mueve algo a otra quincena.` : roomOf[k].room > 0 ? `Te alcanza · te quedan ${fmt(roomOf[k].room)} para más antojos` : 'Te alcanza · sin espacio para más (lo necesitan las siguientes)') :
+            r ? e('div', { className: 'b-d ' + (r.falta > 0 ? 'b-warn-t' : 'b-ok') }, r.falta > 0 ? `No alcanza: te faltan ${fmt(r.falta)}.` : 'Te alcanza') : e('div', { className: 'b-d' }, 'Muy lejos para proyectarla todavía.')),
           e('div', { className: 'b-rows' }, its.map(a => e('button', { key: a.id, onClick: () => setOpen(a.id) },
             e(CatIcon, { c: { fg: a.comprado ? '#0E9F6E' : '#D6336C', bg: a.comprado ? 'rgba(16,185,129,.14)' : 'rgba(214,51,108,.13)', p: a.comprado ? '<path d="M5 12.5 10 17l9-10"/>' : ANTOJO_IC } }),
             e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, antojoName(a)), e('div', { className: 'b-d' }, [a.cat, a.fija && !a.comprado ? 'fecha fija' : '', a.comprado ? `comprado el ${fmtDate(a.comprado.fecha)}` : a.q < plan.cur ? `tocaba el ${qLabel(a.q)}` : '', a.imp && !a.comprado ? 'sin envío ni impuestos' : '', (a.alt || []).length && !a.comprado ? 'toca para elegir' : ''].filter(Boolean).join(' · '))),
             e('span', { className: 'b-n b-num' + (a.comprado ? ' b-ok' : '') }, fmt(a.comprado ? +a.comprado.precio : antojoPrice(a)))))));
       }),
       e('p', { className: 'b-note' }, `«Lo seguro» es lo que puedes gastar sin que ninguna quincena siguiente quede en negativo, dejando un colchón de ${fmt(plan.colchon)} (una quincena de tu día a día). No cuenta tu fondo de emergencia ni lo que quieras invertir.`)),
-    plan.pendiente > 0 && e(More, { title: 'Repartir en el año' },
+    plan.pendiente > 0 && !arrange && e('button', { className: 'b-secondary wide', style: { marginTop: 12 }, onClick: () => setArrange(true) }, 'Acomodar en el año'),
+    plan.pendiente > 0 && arrange && e('div', { className: 'b-form' },
+      e('div', { className: 'b-ant-h' }, e('b', null, 'Acomodar en el año'), e('button', { className: 'b-textbtn', onClick: () => { setArrange(false); setShare(null); } }, 'Cerrar')),
       e('p', { className: 'b-note', style: { marginTop: 0 } }, '¿Qué parte de tu dinero seguro quieres usar en antojos? Lo demás queda para tu fondo de emergencia e inversión. Budgy acomoda cada antojo, en el orden de tu lista, en la primera quincena donde cabe.'),
       e('div', { className: 'b-chips' }, [[0.3, '30%'], [0.5, '50%'], [0.7, '70%']].map(o => e('button', { key: o[0], className: 'b-chip' + (share === o[0] ? ' on' : ''), onClick: () => setShare(o[0]) }, o[1]))),
       spread && e(React.Fragment, null,
         e('div', { className: 'b-breakdown', style: { marginTop: 10 } }, Object.keys(spread.porQ).sort().map(k => e('div', { key: k, className: 'b-kv' }, e('span', null, `Quincena del ${qLabel(k, true)}`, e('small', { className: 'b-kv-sub' }, (data.antojos || []).filter(a => spread.plan[a.id] === k).map(antojoName).join(', '))), e('span', { className: 'b-num' }, fmt(spread.porQ[k]))))),
         spread.apretados.length > 0 && e('p', { className: 'b-note warn' }, `Con fecha fija pero no cabe en ese porcentaje: ${(data.antojos || []).filter(a => spread.apretados.includes(a.id)).map(antojoName).join(', ')}. Se queda en su fecha; sube el porcentaje o mueve otros antojos.`),
         spread.sinLugar.length > 0 && e('p', { className: 'b-note warn' }, `No caben antes del ${qLabel(spread.hasta, true)}: ${(data.antojos || []).filter(a => spread.sinLugar.includes(a.id)).map(antojoName).join(', ')}. Sube el porcentaje o quítalos de la lista.`),
-        e('button', { className: 'b-primary', style: { marginTop: 10 }, disabled: !Object.keys(spread.plan).length, onClick: () => { save(list.map(a => spread.plan[a.id] ? { ...a, q: spread.plan[a.id] } : a)); setShare(null); setMsg(''); } }, 'Usar este calendario'))),
+        e('button', { className: 'b-primary', style: { marginTop: 10 }, disabled: !Object.keys(spread.plan).length, onClick: () => { save(list.map(a => spread.plan[a.id] ? { ...a, q: spread.plan[a.id] } : a)); setShare(null); setArrange(false); setMsg(''); setFreed('Listo: tu lista quedó acomodada en el año.'); } }, 'Usar este calendario'))),
     adding ? (() => {
-      const opts = []; for (let k = plan.cur, i = 0; i < 26; k = qNext(k), i++) opts.push(k);
-      // Antes de guardar: ¿te alcanza en esa quincena con todo lo que ya tienes planeado?
-      const prev = +adding.precio > 0 ? antojosPlan({ ...data, antojos: [...list, { id: 'nuevo', n: 'nuevo', cat: '', precio: +adding.precio, q: adding.q }] }).byKey[adding.q] : null;
       return e('div', { className: 'b-form' },
         e(Field, { label: '¿Qué quieres comprar?', text: true, value: adding.n, ph: 'Ej. Tenis, reloj, perfume', onChange: v => setAdding({ ...adding, n: v }) }),
         e(Field, { label: 'Categoría', text: true, value: adding.cat, ph: 'Ej. Ropa, Relojes', onChange: v => setAdding({ ...adding, cat: v }) }),
         e(Field, { label: 'Precio', value: adding.precio, ph: '$0', onChange: v => setAdding({ ...adding, precio: v }) }),
-        e('label', { className: 'b-field' }, '¿Cuándo lo quieres comprar?', e('select', { className: 'b-in text', value: adding.q, onChange: ev => setAdding({ ...adding, q: ev.target.value }) }, opts.map(k => e('option', { key: k, value: k }, 'Quincena del ' + qLabel(k, true))))),
-        e(Switch, { title: 'Fecha fija', sub: 'Si es para una fecha (p. ej. un regalo), «Repartir en el año» no la mueve.', on: !!adding.fija, onToggle: () => setAdding({ ...adding, fija: !adding.fija }) }),
-        prev && e('p', { className: 'b-note ' + (prev.falta > 0 ? 'warn' : 'good') }, prev.falta > 0 ? `En esa quincena te faltarían ${fmt(prev.falta)}: lo seguro hasta entonces es ${fmt(prev.seguro)} y con esto llevarías ${fmt(prev.plan)} planeado. Prueba una quincena más adelante.` : `Te alcanza: lo seguro hasta esa quincena es ${fmt(prev.seguro)} y con esto llevarías ${fmt(prev.plan)} planeado.`),
+        e('div', { className: 'b-field' }, '¿Cuándo lo quieres comprar?', e(QPicker, { rooms, price: adding.precio, value: adding.q, shortWhy: k => list.filter(x => !x.comprado && x.q === k).map(antojoName).join(', '), onPick: q => setAdding({ ...adding, q }) })),
+        e(Switch, { title: 'Fecha fija', sub: 'Si es para una fecha (p. ej. un regalo), «Acomodar en el año» no la mueve.', on: !!adding.fija, onToggle: () => setAdding({ ...adding, fija: !adding.fija }) }),
         e('div', { className: 'b-form-btns' }, e('button', { className: 'b-secondary', onClick: () => setAdding(null) }, 'Cancelar'),
           e('button', { className: 'b-primary sm', disabled: !(adding.n.trim() && +adding.precio > 0), onClick: () => { save([...list, { id: uid(), n: adding.n.trim(), cat: adding.cat.trim() || 'Otros', precio: Math.round(+adding.precio), q: adding.q, fija: !!adding.fija, alt: [], elegido: '' }]); setAdding(null); setFreed(''); } }, 'Agregar')));
     })() :
