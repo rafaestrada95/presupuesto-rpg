@@ -24,7 +24,7 @@ run(async ({ p, ok, load }) => {
   ok('detalle de antojos', /Tenis\$12,000.*Reloj\$4,000/.test(await T()), true);
   await p.click('[data-tour="plan-mes"] .b-chip:has-text("jun")'); await p.waitForTimeout(300); t = await T();
   ok('junio: te faltan', /Te faltan\$90,570/.test(t), true);
-  ok('junio: cuánto apartar al mes', /aparta \$15,100 al mes durante 6 meses/.test(t), true);
+  ok('junio: alcanza juntando lo libre', /Junio 2027 solo no alcanza, pero si juntas lo libre de los meses anteriores sí: llegas con \$321,680 y después de tus antojos te quedan \$231,110/.test(t), true);
   // Con meta de fondo: lo que falta y lo que se puede invertir
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); d.emerGoal = 20000; d.emerSaved = 0; localStorage.setItem('mipres-data-v6', JSON.stringify(d)); });
   await p.reload(); await p.waitForTimeout(300); for (const k of '1234') await p.click('#b' + k); await p.waitForTimeout(900);

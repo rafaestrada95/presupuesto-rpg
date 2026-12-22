@@ -959,6 +959,14 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-pm-lbl{flex:none;font-size:.8rem;color:var(--muted)}
 .b-pm-sel{flex:1;min-width:0;padding:8px 10px;font:inherit;font-size:.92rem;font-weight:600;text-transform:capitalize;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text)}
 .b-pm-act .b-secondary.sm{flex:none;padding:8px 12px;min-height:0;width:auto}
+
+.b-nudge{background:var(--card);border:1px solid var(--border);border-left:4px solid var(--mango);border-radius:var(--r-l,16px);padding:14px 16px;margin:0 0 12px}
+.b-nudge b{display:block;font-size:1rem}
+.b-nudge p{margin:4px 0 8px;color:var(--muted);font-size:.9rem;line-height:1.4}
+.b-stmt{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.b-stmt-row{display:flex;align-items:center;gap:10px}
+.b-stmt-row .b-stmt-n{flex:1}
+.b-stmt-row .b-in{width:110px;text-align:right}
 </style>
 </head>
 <body>
@@ -3551,6 +3559,19 @@ function CommitSheet(_p) {
     e('p', { className: 'b-note' }, 'Cuando marques un pago como hecho, sale de aquí y de tu cuenta al mismo tiempo: tu dinero libre no cambia.'));
 }
 /* ════ INICIO ════ */
+function homeNudges(data) {
+  const out = [], today = todayISO();
+  const cards = (data.debts || []).filter(d => d.type === 'tarjeta');
+  const lastCheck = data.balanceDate || '';
+  if (data.onboardingComplete && (!lastCheck || daysBetween(lastCheck, today) >= 25))
+    out.push({ k: 'saldo', t: 'Revisa tu saldo del banco', d: 'Una vez al mes, 1 minuto. Así Budgy descubre lo que salió sin anotar y tus números son reales.', b: 'Revisar ahora' });
+  const inc = cards.find(c => !(+c.limit > 0) || !(+c.cutDay > 0) || !(+c.payDay > 0));
+  if (inc) out.push({ k: 'tarjeta', t: `Completa tu ${inc.name}`, d: 'Falta su límite o sus días de corte y de pago. Sin eso no se calculan bien sus pagos.', b: 'Completar' });
+  const mk = today.slice(0, 7), prevMk = shiftDay(mk + '-01', -1).slice(0, 7);
+  if (cards.length && !(data.statements || []).some(st => st.month >= prevMk))
+    out.push({ k: 'estado', t: '¿Ya cargaste tu estado de cuenta?', d: 'Si no anotas cada compra con tarjeta, carga el total del mes por categoría en un paso. Es lo que más ayuda a que tus números cuadren.', b: 'Cargar' });
+  return out;
+}
 function HomeScreen(_p) {
   const [commitOpen, setCommitOpen] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
@@ -3806,7 +3827,11 @@ function HomeScreen(_p) {
     onClick: () => _p.setPrefs({
       freshDismissed: true
     })
-  }, 'Ahora no')))), h('button', {
+  }, 'Ahora no')))), homeNudges(data).filter(n => !(_p.prefs.nudgeOff || {})[n.k + todayISO().slice(0, 7)]).slice(0, 2).map(n => h('div', {
+    key: n.k, className: 'b-nudge', 'data-nudge': n.k
+  }, h('b', null, n.t), h('p', null, n.d), h('div', { className: 'b-notice-btns' },
+    h('button', { className: 'b-secondary', onClick: () => n.k === 'saldo' ? _p.onFixBalance() : n.k === 'estado' ? _p.onStatement() : _p.onTab('metas') }, n.b),
+    h('button', { className: 'b-textbtn', onClick: () => _p.setPrefs({ nudgeOff: { ...(_p.prefs.nudgeOff || {}), [n.k + todayISO().slice(0, 7)]: true } }) }, 'Este mes no')))), h('button', {
     className: 'b-primary',
     onClick: _p.onAdd
   }, h(Icon, {
@@ -4004,7 +4029,7 @@ function MovsScreen(_p) {
     n: spent.total
   })), h('div', {
     className: 'b-cap'
-  }, `gastados en ${monthName}`), spent.total > 0 && h('div', {
+  }, `anotados en ${monthName}`), (() => { const all = whereMoney(data, 'mes').total; return all > spent.total + 1 ? h('div', { className: 'b-cap', style: { marginTop: 2 } }, `Con tus pagos fijos y deudas pagados: ${fmt(all)} en total`) : null; })(), spent.total > 0 && h('div', {
     className: 'b-split'
   }, h('span', null, 'Débito ', h('b', null, fmt(spent.debit))), h('span', null, 'Efectivo ', h('b', null, fmt(spent.cash))), h('span', null, 'Tarjeta ', h('b', null, fmt(spent.card))))), h('section', null, h(More, {
     title: 'Anotar con más detalle: fecha, nota o foto'
@@ -4045,7 +4070,8 @@ function planDelMes(data, ym) {
   const rows = [
     { k: 'fijos', n: 'Gastos fijos', sub: 'Renta, servicios y lo que pagas cada mes', v: m.fixed, c: 'var(--indigo)', det: (data.exps || []).filter(x => !x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
     { k: 'deudas', n: 'Pagos de deudas', sub: 'Préstamos y planes; lo que pagas de tarjeta ya está en tus gastos', v: m.debts, c: 'var(--violet)', det: det(r => r.k === 'deudas') },
-    { k: 'dia', n: 'Día a día', sub: m.source === 'real' ? 'Comida, gasolina, salidas: a tu ritmo real' : 'Comida, gasolina, salidas: estimado', v: m.variable, c: 'var(--sky)', det: det(r => r.k[0] === 'q') },
+    { k: 'dia', n: 'Día a día', sub: m.source === 'real' ? 'Comida, gasolina, salidas: a tu ritmo real' : 'Comida, gasolina, salidas: estimado', v: m.variable - m.untracked, c: 'var(--sky)', det: det(r => r.k[0] === 'q') },
+    { k: 'sin', n: 'Salió sin anotar', sub: 'Según tus revisiones de saldo', v: m.untracked, c: 'var(--coral)', det: [] },
     { k: 'ahorro', n: 'Ahorro programado', sub: 'Tus seguros de ahorro', v: m.savings, c: '#14B8A6', det: (data.exps || []).filter(x => x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
     { k: 'antojos', ants, n: 'Antojos', sub: ants.length ? `${ants.length} ${ants.length === 1 ? 'compra planeada' : 'compras planeadas'} este mes` : 'Nada planeado este mes', v: antojos, c: '#E64980', det: ants.map(a => ({ n: antojoName(a) + (a.comprado ? ' (comprado)' : ''), v: a.comprado ? +a.comprado.precio || 0 : antojoPrice(a) })) }
   ];
@@ -4057,6 +4083,12 @@ function antojoToMonth(data, a, ym) {
   const rooms = antojoRoom(data, a.id).filter(r => r.key.startsWith(ym));
   const fit = rooms.find(r => r.room >= antojoPrice(a));
   return (fit || rooms[0] || { key: ym + '-01' }).key;
+}
+// Lo que vas juntando: lo libre de cada mes desde hoy, sumado mes a mes (si un mes falta, se toma de lo juntado)
+function planAcumulado(data, months, ym) {
+  let carry = 0;
+  for (const k of months) { carry += planDelMes(data, k).libre; if (k === ym) break; }
+  return carry;
 }
 function MoneyPlan(_p) {
   const data = _p.data;
@@ -4079,7 +4111,10 @@ function MoneyPlan(_p) {
   const all = [...p.rows.filter(r => r.v > 0), p.libre > 0 ? { k: 'libre', n: 'Libre para tu fondo o invertir', v: p.libre, c: 'var(--emerald)' } : null].filter(Boolean);
   // Qué hacer con lo libre: primero el fondo de emergencia, luego invertir
   const antoj = p.rows.find(r => r.k === 'antojos').v, mesesAntes = months.indexOf(ym);
-  const tip = p.libre <= 0 && antoj > 0 && mesesAntes > 0 ? `Tus antojos de ${mesLargo(ym)} (${fmt(antoj)}) no caben solo con ese mes. Si los vas juntando desde hoy, aparta ${fmt(Math.ceil(-p.libre / mesesAntes / 100) * 100)} al mes durante ${mesesAntes} ${mesesAntes === 1 ? 'mes' : 'meses'}, o muévelos a otro mes.` :
+  const acum = planAcumulado(data, months, ym);
+  const tip = p.libre <= 0 && antoj > 0 && mesesAntes > 0 ? (acum >= 0
+      ? `${mesLargo(ym).replace(/^./, c => c.toUpperCase())} solo no alcanza, pero si juntas lo libre de los meses anteriores sí: llegas con ${fmt(acum + -p.libre)} y después de tus antojos te quedan ${fmt(acum)}. No lo gastes en otra cosa.`
+      : `Ni juntando lo libre desde hoy alcanza: te faltarían ${fmt(-acum)}. Mueve antojos a otro mes o di «Mejor no» a alguno.`) :
     p.libre <= 0 ? `Este mes gastarías ${fmt(-p.libre)} más de lo que te entra. Mueve antojos a otro mes o baja el día a día.` :
     p.emerFalta > 0 ? `Sugerencia: ${fmt(Math.min(p.libre, p.emerFalta))} a tu fondo de emergencia${p.libre > p.emerFalta ? ` y ${fmt(p.libre - p.emerFalta)} a invertir` : ''}. ${p.emerGoal ? `Te faltan ${fmt(p.emerFalta)} para tu meta.` : `Lo recomendado es tener un mes de tu ingreso (${fmt(p.income)}) para emergencias.`}` :
     `Tu fondo de emergencia está completo: puedes invertir hasta ${fmt(p.libre)} este mes.`;
@@ -4089,6 +4124,7 @@ function MoneyPlan(_p) {
     e('div', { className: 'b-pm-top' },
       e('div', null, e('div', { className: 'b-pm-k' }, `En ${mesLargo(ym)} te entran`), e('div', { className: 'b-pm-big b-num' }, fmt(p.income))),
       e('div', { style: { textAlign: 'right' } }, e('div', { className: 'b-pm-k' }, p.libre >= 0 ? 'Te queda libre' : 'Te faltan'), e('div', { className: 'b-pm-big b-num ' + (p.libre >= 0 ? 'b-ok' : 'b-bad') }, fmt(Math.abs(p.libre))))),
+    mesesAntes > 0 && e('p', { className: 'b-note', style: { margin: '-4px 0 8px' } }, acum >= 0 ? `Juntando lo libre desde hoy, a fin de ${mesLargo(ym)} llevarías ${fmt(acum)}.` : `Juntando lo libre desde hoy, a fin de ${mesLargo(ym)} te faltarían ${fmt(-acum)}.`),
     e('div', { className: 'b-pm-bar', 'aria-hidden': 'true' }, all.map(r => e('i', { key: r.k, style: { width: (r.v / base * 100) + '%', background: r.c } }))),
     e('div', { className: 'b-pm-rows' }, [...p.rows, { k: 'libre', n: p.libre >= 0 ? 'Libre para tu fondo o invertir' : 'Te faltan', sub: p.libre >= 0 ? 'Lo que queda después de todo lo anterior' : 'Gastarías más de lo que te entra', v: p.libre, c: p.libre >= 0 ? 'var(--emerald)' : 'var(--danger)', det: [] }].map(r => {
       const can = r.det && r.det.length > 0;
@@ -4396,7 +4432,7 @@ function MetasScreen(_p) {
     n: totalDebt
   })), h('span', {
     className: 'b-cap'
-  }, 'por pagar en total. Budgy las ordena para que pagues primero la que más te conviene.')) : h('p', {
+  }, (() => { const cards = (data.debts || []).filter(d => d.type === 'tarjeta').reduce((s, d) => s + Math.max(0, +d.balance || 0), 0); return cards >= totalDebt - 1 ? 'en tus tarjetas. Si las pagas completas en su fecha no te cobran intereses: es lo que pagas este mes, no una deuda que arrastres.' : cards > 0 ? `por pagar en total: ${fmt(totalDebt - cards)} en deudas y ${fmt(cards)} en tarjetas. Budgy las ordena para que pagues primero la que más te conviene.` : 'por pagar en total. Budgy las ordena para que pagues primero la que más te conviene.'; })())) : h('p', {
     className: 'b-note'
   }, 'No tienes deudas registradas. Si debes algo, agrégala y Budgy te arma el plan.'), h(DebtsSection, {
     data: data,
@@ -5133,6 +5169,48 @@ function ConfirmDelete(_p) {
 }
 
 /* ── Deudas ── */
+// Cargar el estado de cuenta de una tarjeta: el total del mes por categoría, en un paso
+function lastCutDate(card) {
+  const t = new Date(), cd = +card.cutDay;
+  if (!cd) return todayISO();
+  const mk = (y, m) => { const last = new Date(y, m + 1, 0).getDate(); return new Date(y, m, Math.min(cd, last)); };
+  let d = mk(t.getFullYear(), t.getMonth());
+  if (d > t) d = mk(t.getFullYear(), t.getMonth() - 1);
+  return d.toLocalISO().slice(0, 10);
+}
+function StatementSheet(_p) {
+  const data = _p.data, cards = (data.debts || []).filter(d => d.type === 'tarjeta');
+  const [cardId, setCardId] = useState(cards[0] ? cards[0].id : '');
+  const [vals, setVals] = useState({});
+  const [total, setTotal] = useState('');
+  const [inBal, setInBal] = useState(true);
+  const card = cards.find(c => c.id === cardId);
+  const cats = allQuickCats().filter(c => c.id !== 'v6');
+  const sum = Object.values(vals).reduce((s, v) => s + (+v || 0), 0);
+  const rest = Math.max(0, (+total || 0) - sum);
+  if (!card) return e(Sheet, { title: 'Estado de cuenta', onClose: _p.onClose }, e('p', { className: 'b-note' }, 'Primero agrega tu tarjeta en Metas → Salir de deudas.'));
+  const date = lastCutDate(card);
+  const save = () => {
+    // Si el saldo de la tarjeta en Budgy ya incluye estas compras, se guardan antes de tu última revisión para no sumarlas dos veces
+    const already = inBal && data.balanceDate && date >= data.balanceDate;
+    // Si no las incluye y el corte es anterior a tu última revisión, van con fecha de hoy para que sí sumen a la tarjeta
+    const late = !inBal && data.balanceDate && date <= data.balanceDate;
+    const d = already ? data.balanceDate : late ? todayISO() : date, ts = already ? (data.balanceAt || Date.now()) - 1 : (inBal ? 1 : Date.now());
+    const rows = [...cats.filter(c => +vals[c.id] > 0).map(c => [c.id, +vals[c.id]]), ...(rest > 0 ? [['v6', rest]] : [])];
+    const label = `Estado de cuenta ${card.name} ${MES_CORTO[+date.slice(5, 7) - 1]}`;
+    _p.onSave(rows.map(([cat, amount]) => ({ id: uid(), amount: Math.round(amount), cat, desc: label, date: d, ts, cardId: card.id, statement: date.slice(0, 7) })), { card: card.id, month: date.slice(0, 7), total: Math.round(sum + rest) });
+  };
+  return e(Sheet, { title: 'Cargar estado de cuenta', label: 'Tarjeta', onClose: _p.onClose },
+    cards.length > 1 && e('div', { className: 'b-cardpick' }, cards.map(c => e('button', { key: c.id, className: cardId === c.id ? 'on' : '', onClick: () => setCardId(c.id) }, c.name))),
+    e('p', { className: 'b-note', style: { marginTop: 0 } }, `Corte del ${fmtDate(date)}. Pon cuánto gastaste en cada categoría (lo que no sepas, déjalo en el total y va a «Otro»). No anotes aquí lo que ya anotaste compra por compra.`),
+    e(Field, { label: 'Total de compras del estado de cuenta (opcional)', value: total, ph: '$0', onChange: setTotal }),
+    e('div', { className: 'b-stmt' }, cats.map(c => e('label', { key: c.id, className: 'b-stmt-row' }, e(CatIcon, { c }), e('span', { className: 'b-stmt-n' }, c.n),
+      e('input', { className: 'b-in sm', inputMode: 'decimal', placeholder: '$0', value: vals[c.id] || '', onChange: ev => setVals({ ...vals, [c.id]: ev.target.value.replace(/[^\d.]/g, '') }) })))),
+    e('div', { className: 'b-kv', style: { marginTop: 10 } }, e('span', null, 'Por categoría'), e('b', { className: 'b-num' }, fmt(sum))),
+    rest > 0 && e('div', { className: 'b-kv' }, e('span', null, 'Va a «Otro» (resto del total)'), e('b', { className: 'b-num' }, fmt(rest))),
+    e(Switch, { title: 'El saldo de esta tarjeta en Budgy ya incluye estas compras', sub: 'Si sí, solo se registran como gasto (no suben tu deuda).', on: inBal, onToggle: () => setInBal(!inBal) }),
+    e('button', { className: 'b-primary', style: { marginTop: 12 }, disabled: !(sum + rest > 0), onClick: save }, `Guardar ${fmt(sum + rest)}`));
+}
 function DebtSheet(_p) {
   const d = _p.d, a = _p.actions;
   const month = new Date().toLocalISO().slice(0, 7);
@@ -5459,7 +5537,7 @@ function HealthNative(_p) {
   const emerPct = goal > 0 ? Math.min(100, Math.round(emerSavedOf(data) / goal * 100)) : 0;
   const urgent = (data.debts || []).filter(d => !paidFor(d, dueMonthOf(d)) && (d.type !== 'plan' || getPlanInfo(d).remaining > 0)).filter(d => { const u = calcUrgency(d); return u.key === 'critical' || u.key === 'danger'; }).length;
   const f = [
-    (() => { const mm = monthlyModel(data); return [dp.available >= 0 && mm.surplus >= 0, dp.available < 0 ? 'Esta quincena no te alcanza para tus pagos' : mm.surplus < 0 ? `En un mes normal gastas ${fmt(-mm.surplus)} más de lo que entra` : 'Tus números del mes cierran en verde']; })(),
+    (() => { const mm = monthlyModel(data); const unk = mm.surplus > mm.income * 0.25 && mm.income > 0; return [dp.available >= 0 && mm.surplus >= 0 && !unk, dp.available < 0 ? 'Esta quincena no te alcanza para tus pagos' : mm.surplus < 0 ? `En un mes normal gastas ${fmt(-mm.surplus)} más de lo que entra` : unk ? `${fmt(mm.surplus)} al mes sin explicar: tus números todavía no son confiables` : 'Tus números del mes cierran en verde']; })(),
     [urgent === 0, urgent === 0 ? 'Sin pagos urgentes' : `${urgent} ${urgent === 1 ? 'pago urgente' : 'pagos urgentes'}`],
     [emerPct >= 50, goal > 0 ? `Fondo de emergencia al ${emerPct}%` : 'Todavía no tienes fondo de emergencia'],
     (() => { const mm = monthlyModel(data); if (!mm.income) return null; const r = Math.round(mm.debts / mm.income * 100); return [r <= 36, r === 0 ? 'Sin pagos de deudas al mes' : `Tus deudas se llevan ${r}% de tu ingreso${r > 36 ? ' (lo sano es menos de 36%)' : ''}`]; })(),
@@ -6760,6 +6838,7 @@ function whereMoney(data, mode) {
     const first = tx.reduce((a, t) => t.date < a ? t.date : a, today), days = Math.max(1, daysBetween(first, today) + 1);
     tx.forEach(t => { const [k, n, c] = qc(t.cat); add(k, n, (+t.amount || 0) / days * DAYS_MONTH, c, null, t.desc); });
   } else (data.varExps || []).forEach(v => { const [k, n, c] = qc(v.catId); add(k, n, +v.amount || 0, c); });
+  if (m.untracked > 0) add('sin', 'Salió sin anotar', m.untracked, WM_IC.sin, null, 'Según tus revisiones de saldo');
   const list = Object.values(rows).sort((a, b) => b.v - a.v), total = list.reduce((s, r) => s + r.v, 0);
   if (m.income > total) list.push({ k: 'sobra', n: 'Te sobra', v: m.income - total, c: WM_IC.sobra, items: 0, lim: 0, det: {} });
   return { list, total, base: Math.max(m.income, total), income: m.income, source: m.source };
@@ -7039,7 +7118,8 @@ function AntojosSection(_p) {
 const DAYS_MONTH = 30.4;
 // Ritmo real de gasto del día a día en los últimos 60 días (sin pagos fijos que anotaste como gasto)
 /* ── Regla 50/30/20: necesidades, gustos y ahorro en un mes normal ── */
-const NEED_CATS = ['v1', 'v2', 'gas', 'casa', 'salud', 'mascota'];
+const NEED_CATS = ['comida', 'v1', 'v2', 'gas', 'casa', 'salud', 'mascota'];
+const WANT_NAME = /netflix|spotify|disney|hbo|\bmax\b|prime video|youtube|apple tv|plataforma|streaming|gimnasio|gym|club/i;
 const WANT_FIXED = [5, 8]; // pagos fijos de entretenimiento y ropa cuentan como gustos
 function rule503020(data) {
   const m = monthlyModel(data);
@@ -7057,16 +7137,17 @@ function rule503020(data) {
   } else { src = 'limits'; (data.varExps || []).forEach(v => { byCat[v.catId] = (byCat[v.catId] || 0) + (+v.amount || 0); }); }
   const varNeeds = Object.keys(byCat).filter(k => NEED_CATS.includes(k)).reduce((s, k) => s + byCat[k], 0);
   const varWants = Object.keys(byCat).filter(k => !NEED_CATS.includes(k)).reduce((s, k) => s + byCat[k], 0);
-  const fixedNeeds = (data.exps || []).filter(x => !x.saving && !WANT_FIXED.includes(+x.catId)).reduce((s, x) => s + (+x.amount || 0), 0);
-  const fixedWants = (data.exps || []).filter(x => !x.saving && WANT_FIXED.includes(+x.catId)).reduce((s, x) => s + (+x.amount || 0), 0);
+  const isWantFixed = x => WANT_FIXED.includes(+x.catId) || WANT_NAME.test(x.name || '');
+  const fixedNeeds = (data.exps || []).filter(x => !x.saving && !isWantFixed(x)).reduce((s, x) => s + (+x.amount || 0), 0);
+  const fixedWants = (data.exps || []).filter(x => !x.saving && isWantFixed(x)).reduce((s, x) => s + (+x.amount || 0), 0);
   const needs = fixedNeeds + m.debts + varNeeds, wants = fixedWants + varWants;
-  const savings = m.income - needs - wants; // lo que queda (incluye tu ahorro programado)
+  const savings = m.income - needs - wants - m.untracked; // lo que queda (incluye tu ahorro programado)
   // Ahorro de verdad = tu ahorro programado. Lo demás que "queda" no se sabe si se ahorra: si no lo ves
   // juntarse en tu cuenta, son gastos que no se están anotando (tarjetas, transferencias, efectivo).
   const saved = Math.min(Math.max(0, savings), m.savings), unknown = Math.max(0, savings - m.savings);
   const pct = v => Math.round(v / m.income * 100);
   const topWants = Object.keys(byCat).filter(k => !NEED_CATS.includes(k) && quickCat(k)).sort((a, b) => byCat[b] - byCat[a]).slice(0, 3).map(k => [quickCat(k).n, byCat[k]]);
-  return { income: m.income, needs, wants, savings, saved, unknown, pn: pct(needs), pw: pct(wants), ps: pct(saved), pu: pct(unknown), src, topWants, debts: m.debts, programmed: m.savings };
+  return { income: m.income, needs, wants, savings, saved, unknown, untracked: m.untracked, pn: pct(needs), pw: pct(wants), ps: pct(saved), pu: pct(unknown), pt: pct(m.untracked), src, topWants, debts: m.debts, programmed: m.savings };
 }
 function Rule503020(_p) {
   const r = rule503020(_p.data);
@@ -7075,11 +7156,12 @@ function Rule503020(_p) {
     ['Necesidades', r.needs, r.pn, 50, 'var(--indigo)', 'Renta, súper, transporte, salud, servicios y pagos de deudas'],
     ['Gustos', r.wants, r.pw, 30, 'var(--mango)', 'Comer fuera, café, salidas, plataformas, compras'],
     ['Ahorro', r.saved, r.ps, 20, 'var(--emerald)', 'Tu ahorro programado (seguros, ahorro automático)'],
+    r.untracked > 0 && ['Salió sin anotar', r.untracked, r.pt, 0, 'var(--coral)', 'Según tus revisiones de saldo'],
     r.unknown > 0 && ['Sin explicar', r.unknown, r.pu, 0, 'var(--muted)', 'Te entra pero Budgy no sabe a dónde va']
   ].filter(Boolean);
   // El consejo más útil según dónde está el desbalance
   const tips = [];
-  if (r.unknown > r.income * 0.05) tips.push(`Hay ${fmt(r.unknown)} al mes que Budgy no sabe a dónde se van. Si no los ves juntarse en tu cuenta, no es ahorro: son gastos sin anotar (compras con tarjeta, transferencias, efectivo). Anótalos y este reparto será real.`);
+  if (r.unknown > r.income * 0.05) tips.push(`Hay ${fmt(r.unknown)} al mes que Budgy no sabe a dónde se van. Si no los ves juntarse en tu cuenta, no es ahorro: son gastos sin anotar (compras con tarjeta, transferencias, efectivo). Carga tu estado de cuenta de la tarjeta y revisa tu saldo una vez al mes: así Budgy lo descubre solo.`);
   if (r.savings < 0) tips.push(`En un mes normal gastas ${fmt(-r.savings)} más de lo que ganas. Empieza por recortar gustos.`);
   else if (r.ps < 20 && !(r.unknown > r.income * 0.05)) {
     if (r.pw > 30) tips.push(`Tus gustos se llevan ${r.pw}%. Bajarlos a 30% libera ${fmt(r.wants - r.income * 0.3)} al mes para ahorrar${r.topWants.length ? ` (lo que más pesa: ${r.topWants.map(t => t[0]).join(', ')})` : ''}.`);
@@ -7090,7 +7172,7 @@ function Rule503020(_p) {
   return e('section', { 'data-tour': 'regla' },
     e('div', { className: 'b-sh' }, e('h2', null, 'Tu reparto ideal: 50 / 30 / 20')),
     e('div', { className: 'b-503020' }, rows.map(x => e('div', { key: x[0], className: 'b-r5' },
-      e('div', { className: 'b-r5-h' }, e('b', null, x[0]), e('span', { className: 'b-num' + (x[0] === 'Sin explicar' ? '' : x[0] === 'Ahorro' ? (x[2] >= x[3] ? ' b-ok' : ' b-warn-t') : (x[2] > x[3] ? ' b-warn-t' : ' b-ok')) }, `${x[2]}%`), x[3] > 0 && e('span', { className: 'b-d' }, `meta ${x[3]}%`)),
+      e('div', { className: 'b-r5-h' }, e('b', null, x[0]), e('span', { className: 'b-num' + (x[0] === 'Sin explicar' || x[0] === 'Salió sin anotar' ? '' : x[0] === 'Ahorro' ? (x[2] >= x[3] ? ' b-ok' : ' b-warn-t') : (x[2] > x[3] ? ' b-warn-t' : ' b-ok')) }, `${x[2]}%`), x[3] > 0 && e('span', { className: 'b-d' }, `meta ${x[3]}%`)),
       e('span', { className: 'b-track sm b-r5-t' }, e('i', { style: { width: Math.min(100, x[2]) + '%', background: x[4] } }), x[3] > 0 && e('em', { style: { left: x[3] + '%' }, 'aria-hidden': 'true' })),
       e('div', { className: 'b-d' }, `${fmt(x[1])} al mes · ${x[5]}`)))),
     tips.map((t, i) => e('p', { key: i, className: 'b-note' + (i === 0 && (r.savings < 0) ? ' warn' : '') }, t)),
@@ -7113,6 +7195,18 @@ function spendingPace(data, opts) {
   return { daily: total / days, days, total, reliable: days >= 14 };
 }
 // Cómo se ve un mes normal: lo que entra, lo que ya está comprometido y lo que sueles gastar
+// Lo que salió sin anotar al mes, según tus revisiones de saldo de los últimos 90 días (al menos un mes de base)
+function untrackedMonthly(data) {
+  const today = todayISO(), since = shiftDay(today, -90);
+  const list = (data.untracked || []).filter(u => u && u.date > since && u.date <= today);
+  if (!list.length) return 0;
+  const net = list.reduce((s, u) => s + (+u.amount || 0), 0);
+  if (net <= 0) return 0;
+  const first = list.reduce((a, u) => u.date < a ? u.date : a, today);
+  const prev = data.freshStartAt && data.freshStartAt < first ? data.freshStartAt : null;
+  const days = Math.max(30, daysBetween(prev || shiftDay(first, -30), today));
+  return net / days * DAYS_MONTH;
+}
 function monthlyModel(data) {
   const extra = (data.extraIncome || []).reduce((s, x) => x.type === 'monthly' ? s + (+x.amount || 0) : s, 0);
   const income = (+data.q1 || 0) + (+data.q2 || 0) + extra;
@@ -7130,7 +7224,9 @@ function monthlyModel(data) {
   if (pace && pace.reliable) { variable = pace.daily * DAYS_MONTH; source = 'real'; }
   else if (limits > 0) { variable = limits; source = 'limits'; }
   else if (pace) { variable = pace.daily * DAYS_MONTH; source = 'short'; }
-  return { income, extra, fixed, savings, debts, limits, variable, source, pace, surplus: income - fixed - savings - debts - variable };
+  const untracked = untrackedMonthly(data);
+  variable += untracked;
+  return { income, extra, fixed, savings, debts, limits, variable, untracked, source, pace, surplus: income - fixed - savings - debts - variable };
 }
 const sourceNote = m => m.source === 'real' ? `Tu gasto del día a día (${fmt(m.variable)} al mes) sale de lo que de verdad anotaste en los últimos ${m.pace.days} días, incluyendo compras con tarjeta.` :
   m.source === 'limits' ? `Tu gasto del día a día (${fmt(m.variable)} al mes) sale de tus límites por categoría. Cuando lleves 2 semanas anotando, Budgy usará lo que de verdad gastas.` :
@@ -7588,6 +7684,7 @@ function MainApp(_ref22) {
   const [quickOpen, setQuickOpen] = useState(isQuickAdd);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [freshOpen, setFreshOpen] = useState(false);
+  const [stmtOpen, setStmtOpen] = useState(false);
   const [closeQ, setCloseQ] = useState(null);
   const [cardPayOpen, setCardPayOpen] = useState(false);
   const [balOpen, setBalOpen] = useState(false);
@@ -8434,6 +8531,7 @@ function MainApp(_ref22) {
     onNews: () => setShowTutorial('news'),
     onFeedback: () => setFeedbackOpen(true),
     onFresh: () => setFreshOpen(true),
+    onStatement: () => setStmtOpen(true),
     onUpdate: update,
     onPatchGame: p => setGame(prev => {
       const g = {
@@ -8734,6 +8832,10 @@ function MainApp(_ref22) {
       goTab('inicio');
       setShowTutorial('all');
     }
+  }), stmtOpen && _h(StatementSheet, {
+    data,
+    onClose: () => setStmtOpen(false),
+    onSave: (txs, st) => { update({ cardTransactions: [...(data.cardTransactions || []), ...txs], statements: [...(data.statements || []).filter(x => !(x.card === st.card && x.month === st.month)), { ...st, at: todayISO() }].slice(-36) }); setStmtOpen(false); }
   }), freshOpen && _h(FreshStartSheet, {
     data: data,
     dp: dp,
