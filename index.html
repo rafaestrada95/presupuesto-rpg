@@ -980,6 +980,9 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-shake{animation:bshake .35s ease}
 .b-namebtn{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .b-namebtn-ed{font-size:.8rem;font-weight:500;color:var(--primary,#4F46E5)}
+
+.b-estbox{border:1px dashed var(--border);background:var(--surface)}
+.b-estbox>b{display:block;margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -2256,6 +2259,15 @@ function getCardInfo(card, cardTxs) {
     availableCredit: limit > 0 ? limit - debtBalance(card, cardTxs) : null,
     limit
   };
+}
+// Pagos de una tarjeta antes de que llegue el estado de cuenta (estimado):
+// para no generar intereses = lo que debes al corte (lo que debes hoy + lo que compres antes del corte);
+// mínimo = lo mayor entre 1.5% de lo que debes y 1.25% de tu límite (regla de Banxico, sin contar intereses).
+function cardPayEstimate(c, owed) {
+  owed = Math.max(0, Math.round(owed || 0));
+  const lim = +c.creditLimit || 0;
+  const min = owed > 0 ? Math.min(owed, Math.ceil(Math.max(owed * 0.015, lim * 0.0125) / 10) * 10) : 0;
+  return { pngi: owed, min };
 }
 // Fechas de una tarjeta. El día de corte cierra el estado de cuenta (lo que compras ese día entra en él).
 // Lo que compras hoy entra en el siguiente corte y se paga en la primera fecha de pago después de ese corte.
@@ -3578,8 +3590,12 @@ function homeNudges(data) {
   const lastCheck = data.balanceDate || '';
   if (data.onboardingComplete && (!lastCheck || daysBetween(lastCheck, today) >= 25))
     out.push({ k: 'saldo', t: 'Revisa tu saldo del banco', d: 'Una vez al mes, 1 minuto. Así Budgy descubre lo que salió sin anotar y tus números son reales.', b: 'Revisar ahora' });
-  const inc = cards.find(c => !(+c.limit > 0) || !(+c.cutDay > 0) || !(+c.payDay > 0));
-  if (inc) out.push({ k: 'tarjeta', t: `Completa tu ${inc.name}`, d: 'Falta su límite o sus días de corte y de pago. Sin eso no se calculan bien sus pagos.', b: 'Completar' });
+  const miss = c => [!(+c.creditLimit > 0) && 'su límite de crédito', !(+c.cutDay > 0) && 'su día de corte', !(+c.dueDay > 0) && 'su fecha límite de pago'].filter(Boolean);
+  const inc = cards.find(c => miss(c).length);
+  if (inc) { const m = miss(inc); out.push({ k: 'tarjeta', t: `Completa tu ${inc.name}`, d: `Falta ${m.length > 1 ? m.slice(0, -1).join(', ') + ' y ' + m[m.length - 1] : m[0]}. Sin eso no se calculan bien sus pagos.`, b: 'Completar' }); }
+  // Ya cerró el corte y sus pagos son estimados: confirma con tu estado de cuenta
+  const conf = cards.find(c => c.payEst && +c.cutDay > 0 && c.payEstCut && getCardInfo(c, []).lastCutISO > c.payEstCut);
+  if (conf) out.push({ k: 'confirma', t: `Ya cerró el corte de tu ${conf.name}`, d: 'Tu banco ya debe mostrar el pago mínimo y el pago para no generar intereses. Ponlos para cambiar el estimado por el real.', b: 'Poner montos' });
   const mk = today.slice(0, 7), prevMk = shiftDay(mk + '-01', -1).slice(0, 7);
   if (cards.length && !(data.statements || []).some(st => st.month >= prevMk))
     out.push({ k: 'estado', t: '¿Ya cargaste tu estado de cuenta?', d: 'Si no anotas cada compra con tarjeta, carga el total del mes por categoría en un paso. Es lo que más ayuda a que tus números cuadren.', b: 'Cargar' });
@@ -3851,7 +3867,7 @@ function HomeScreen(_p) {
   }, 'Ahora no')))), homeNudges(data).filter(n => !(_p.prefs.nudgeOff || {})[n.k + todayISO().slice(0, 7)]).slice(0, 2).map(n => h('div', {
     key: n.k, className: 'b-nudge', 'data-nudge': n.k
   }, h('b', null, n.t), h('p', null, n.d), h('div', { className: 'b-notice-btns' },
-    h('button', { className: 'b-secondary', onClick: () => n.k === 'saldo' ? _p.onFixBalance() : n.k === 'estado' ? _p.onStatement() : _p.onTab('metas') }, n.b),
+    h('button', { className: 'b-secondary', onClick: () => n.k === 'saldo' ? _p.onFixBalance() : n.k === 'estado' ? _p.onStatement() : (_p.onTab('metas'), setTimeout(() => { const el = document.querySelector('[data-tour="deudas"]'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 250)) }, n.b),
     h('button', { className: 'b-textbtn', onClick: () => _p.setPrefs({ nudgeOff: { ...(_p.prefs.nudgeOff || {}), [n.k + todayISO().slice(0, 7)]: true } }) }, 'Este mes no')))), h('button', {
     className: 'b-primary',
     onClick: _p.onAdd
@@ -5244,6 +5260,7 @@ function DebtSheet(_p) {
         // Lo que escribes es el total que dice tu banco; las compras que anotaste en Budgy ya van dentro
         patch.balance = (+ef.balance || 0) - cardTxSum(d, _p.cardTx);
         patch.minPayment = +ef.pay || d.minPayment; patch.pngi = +ef.pngi || '';
+        if ((+ef.pay || 0) !== (+d.minPayment || 0) || (+ef.pngi || 0) !== (+d.pngi || 0)) { patch.payEst = false; patch.payEstCut = null; }
         patch.creditLimit = +ef.creditLimit || ''; patch.cutDay = ef.cutDay ? +ef.cutDay : d.cutDay;
       }
       else if (d.type === 'prestamo') patch.monthlyPayment = +ef.pay || d.monthlyPayment;
@@ -5270,6 +5287,17 @@ function DebtSheet(_p) {
         e('p', { className: 'b-note' }, e('b', null, `Fecha límite: día ${d.dueDay}. `), `Tienes hasta el ${fmtDay(dt.due)} para pagar ese total sin intereses. Si pagas menos, te cobran intereses sobre lo que quede.`),
         e('p', { className: 'b-note good' }, `Por eso lo que compres hoy lo pagas hasta el ${fmtDay(dt.due)}: ${dt.daysToDue} días.`));
     })()),
+    d.type === 'tarjeta' && (() => {
+      const est = cardPayEstimate(d, bal), dt = cardDates(d);
+      const real = +d.pngi > 0 && !d.payEst;
+      if (real || !(bal > 0)) return null;
+      return e('div', { className: 'b-breakdown b-estbox', style: { marginTop: 12 } },
+        e('b', null, d.payEst ? 'Tus pagos (estimados por Budgy)' : 'Budgy te los calcula mientras llega tu estado de cuenta'),
+        e('div', { className: 'b-kv' }, e('span', null, 'Para no generar intereses'), e('b', { className: 'b-num' }, fmt(est.pngi))),
+        e('div', { className: 'b-kv' }, e('span', null, 'Pago mínimo aprox.'), e('b', { className: 'b-num' }, fmt(est.min))),
+        e('p', { className: 'b-d', style: { margin: '6px 0 0' } }, dt ? `Es lo que debes hoy. Si compras más antes del corte (${fmtDay(dt.nextCut)}), sube. Cuando llegue tu estado de cuenta, pon los montos reales en «Editar datos».` : 'Es lo que debes hoy. Pon tu día de corte para saber hasta cuándo puede subir.'),
+        !d.payEst && e('button', { className: 'b-secondary', style: { marginTop: 8 }, onClick: () => { a.onEditDebt(d.id, { pngi: est.pngi, minPayment: est.min, payEst: true, payEstCut: getCardInfo(d, []).lastCutISO || todayISO() }); _p.onClose(); } }, 'Usar estos montos'));
+    })(),
     credit && e('div', { className: 'b-breakdown', style: { marginTop: 12 } },
       e('div', { className: 'b-kv' }, e('span', null, 'Crédito'), e('span', { className: 'b-num' + (credit.over ? ' b-warn-t' : '') }, credit.lim)),
       e('div', { className: 'b-d', style: { marginTop: 4 } }, credit.buy.charAt(0).toUpperCase() + credit.buy.slice(1) + '.')),
