@@ -925,6 +925,15 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-qc.ok small{color:var(--emerald)}
 .b-qc.no small{color:var(--mango)}
 .b-qc.on{border-color:var(--indigo);background:var(--bg)}
+
+.b-mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0 4px}
+.b-mc{position:relative;padding:9px 4px 7px;border-radius:10px;background:var(--surface);color:var(--text);border:2px solid transparent;font:inherit;text-align:center;line-height:1.1}
+.b-mc b{display:block;font-size:.95rem;text-transform:capitalize}
+.b-mc .yr{display:block;font-size:.66rem;color:var(--muted)}
+.b-mc i{position:absolute;top:3px;right:6px;font-style:normal;font-size:.7rem}
+.b-mc.ok i{color:var(--emerald)}
+.b-mc.no i{color:var(--mango)}
+.b-mc.on{border-color:var(--indigo);background:var(--bg)}
 </style>
 </head>
 <body>
@@ -6764,12 +6773,24 @@ function QPicker(_p) {
   const first = price > 0 ? rooms.find(r => r.room >= price) : null;
   // Si una quincena más adelante ya no alcanza, nada cabe antes de ella: dilo con su causa
   const short = rooms.find(r => r.libre < 0);
+  const thisYear = new Date().getFullYear(), months = [];
+  rooms.forEach(r => { const ym = r.key.slice(0, 7); const m = months[months.length - 1]; if (m && m.ym === ym) m.qs.push(r); else months.push({ ym, qs: [r] }); });
+  const [ym, setYm] = useState(null);
+  const selYm = ym || (_p.value || '').slice(0, 7);
+  const selMonth = months.find(m => m.ym === selYm);
   return e('div', null,
     short && e('p', { className: 'b-note warn', style: { margin: '0 0 4px' } }, `Ojo: la quincena del ${qLabel(short.key, true)} ya no alcanza (te faltan ${fmt(-short.libre)}${_p.shortWhy ? ': ' + _p.shortWhy(short.key) : ''}). Por eso antes de ella no cabe nada más. Revisa esa primero.`),
-    e('div', { className: 'b-qpick', role: 'listbox', 'aria-label': 'Quincena' }, rooms.map(r => {
+    // 1) El mes, en una cuadrícula (llegar a octubre es un toque); 2) la quincena de ese mes (1 o 16)
+    e('div', { className: 'b-mgrid', role: 'listbox', 'aria-label': 'Mes' }, months.map(m => {
+      const best = m.qs.reduce((x, r) => r.room > x.room ? r : x, m.qs[0]), fits = best.room >= price, on = m.ym === selYm;
+      return e('button', { key: m.ym, role: 'option', 'aria-selected': on, className: 'b-mc' + (on ? ' on' : '') + (price > 0 ? fits ? ' ok' : ' no' : ''),
+        onClick: () => { setYm(m.ym); const pick = m.qs.find(r => r.key === _p.value) || m.qs.find(r => r.room >= price) || m.qs[m.qs.length - 1]; _p.onPick(pick.key); } },
+        e('b', null, MES_CORTO[+m.ym.slice(5) - 1]), m.ym.slice(0, 4) !== String(thisYear) && e('small', { className: 'yr' }, m.ym.slice(0, 4)), price > 0 && e('i', { 'aria-hidden': true }, fits ? '✓' : '✕'));
+    })),
+    selMonth && e('div', { className: 'b-qpick', role: 'listbox', 'aria-label': 'Quincena' }, selMonth.qs.map(r => {
       const fits = r.room >= price, on = _p.value === r.key;
       return e('button', { key: r.key, role: 'option', 'aria-selected': on, className: 'b-qc' + (on ? ' on' : '') + (price > 0 ? fits ? ' ok' : ' no' : ''), onClick: () => _p.onPick(r.key) },
-        e('b', null, qLabel(r.key)), e('small', null, price > 0 ? fits ? `cabe · quedan ${moneyShort(r.room - price)}` : `faltan ${moneyShort(price - Math.max(0, r.room))}` : `libre ${moneyShort(Math.max(0, r.room))}`));
+        e('b', null, (r.key.endsWith('-01') ? 'Quincena del 1 ' : 'Quincena del 16 ') + MES_CORTO[+r.key.slice(5, 7) - 1]), e('small', null, price > 0 ? fits ? `cabe · quedan ${moneyShort(r.room - price)}` : `faltan ${moneyShort(price - Math.max(0, r.room))}` : `libre ${moneyShort(Math.max(0, r.room))}`));
     })),
     price > 0 && e('button', { className: 'b-textbtn', onClick: () => first && _p.onPick(first.key), disabled: !first }, first ? `¿Cuándo me alcanza? Desde el ${qLabel(first.key, true)}` : 'No cabe en el próximo año'));
 }

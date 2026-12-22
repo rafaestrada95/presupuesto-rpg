@@ -82,7 +82,10 @@ run(async ({ p, ok, load, unlock, D }) => {
   await p.click('[data-tour="antojos"] button:has-text("Agregar antojo")'); await p.waitForTimeout(200);
   await p.fill('[data-tour="antojos"] .b-field:has-text("¿Qué quieres comprar?") input', 'Lentes');
   await p.fill('[data-tour="antojos"] .b-field:has-text("Precio") input', '3000');
-  ok('agregar: cada quincena dice si cabe', /cabe · quedan/.test(await p.textContent('[data-tour="antojos"] .b-qpick')), true);
+  ok('agregar: cada quincena dice si cabe o cuánto falta', /cabe · quedan|faltan/.test(await p.textContent('[data-tour="antojos"] .b-qpick')), true);
+  ok('agregar: cada mes dice si cabe', await p.$$eval('[data-tour="antojos"] .b-mc i', x => x.some(i => i.textContent === '✓')), true);
+  ok('agregar: 12 meses o más a la vista', (await p.$$('[data-tour="antojos"] .b-mc')).length >= 12, true);
+  await p.click('[data-tour="antojos"] .b-mc:has-text("feb")'); await p.waitForTimeout(200);
   await p.click('[data-tour="antojos"] .b-qc:has-text("16 feb")'); await p.waitForTimeout(200);
   ok('agregar: quincena elegida', await p.getAttribute('[data-tour="antojos"] .b-qc.on', 'aria-selected'), 'true');
   await p.fill('[data-tour="antojos"] .b-field:has-text("Precio") input', '900000'); await p.waitForTimeout(200);
@@ -101,8 +104,16 @@ run(async ({ p, ok, load, unlock, D }) => {
   ok('borrar: baja lo pendiente', pend0 - await p.evaluate(() => antojosPlan(JSON.parse(localStorage.getItem('mipres-data-v6'))).pendiente), 3000);
   // Mover de quincena desde la ficha: un toque
   await p.click('[data-tour="antojos"] .b-rows button:has-text("Traje C")'); await p.waitForTimeout(300);
+  await p.click('.b-sheet .b-mc:has-text("mar")'); await p.waitForTimeout(300);
   await p.click('.b-sheet .b-qc:has-text("1 mar")'); await p.waitForTimeout(1300);
   ok('aviso: dice qué quincena no alcanza y por qué', /Ojo: la quincena del 1 jun 2027 ya no alcanza \(te faltan \$[\d,]+: Anillo Pierre\)/.test(await p.textContent('.b-sheet')), true);
+  // Por mes: comprarlo en octubre es un toque en "oct" (y elige la quincena de octubre donde cabe)
+  await p.click('.b-sheet .b-mc:has-text("oct")'); await p.waitForTimeout(1300);
+  ok('mes: octubre', (await D()).antojos.find(a => a.n === 'Traje C').q.slice(0, 7), '2027-10');
+  ok('mes: muestra sus dos quincenas', await p.$$eval('.b-sheet .b-qc', x => x.map(b => b.querySelector('b').textContent).join(' | ')), 'Quincena del 1 oct | Quincena del 16 oct');
+  await p.screenshot({ path: path.join(__dirname, 'out', 'antojo-mes.png') });
+  await p.click('.b-sheet .b-mc:has-text("mar")'); await p.waitForTimeout(300);
+  await p.click('.b-sheet .b-qc:has-text("1 mar")'); await p.waitForTimeout(1300);
   ok('mover: un toque', (await D()).antojos.find(a => a.n === 'Traje C').q, '2027-03-01'); ok('mover: confirma', /Listo: la quincena del 1 mar 2027/.test(await p.textContent('.b-sheet')), true);
   await p.screenshot({ path: path.join(__dirname, 'out', 'antojo-ficha.png') });
   await p.click('.b-sheet button:has-text("Cerrar")'); await p.waitForTimeout(200);
