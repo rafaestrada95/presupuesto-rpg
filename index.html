@@ -999,6 +999,9 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-cardcat-i small{color:var(--muted);font-size:.72rem}
 .b-cardcat-i.sel{border-color:var(--indigo);background:var(--indigo);color:#fff}
 .b-cardcat-i.sel small{color:#fff}
+
+.b-jrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}
+.b-up{color:var(--good)}.b-down{color:var(--danger)}
 </style>
 </head>
 <body>
@@ -1599,8 +1602,9 @@ function getWealth(data) {
   const assets = data.assets || [];
   const inv = invTotals(data);
   // Tus seguros de ahorro también son tuyos (aunque no los puedas usar hoy)
-  const assetsTotal = assets.reduce((s, a) => s + (+a.value || 0), 0) + inv.total + savingsTotal(data);
-  const invested = assets.filter(a => a.type === 'inversion').reduce((s, a) => s + (+a.value || 0), 0) + inv.total;
+  const jp = data.jarvisPort && +data.jarvisPort.vale > 0 ? +data.jarvisPort.vale : 0; // tu portafolio en bolsa, según Jarvis
+  const assetsTotal = assets.reduce((s, a) => s + (+a.value || 0), 0) + inv.total + savingsTotal(data) + jp;
+  const invested = assets.filter(a => a.type === 'inversion').reduce((s, a) => s + (+a.value || 0), 0) + inv.total + jp;
   const passive = assets.reduce((s, a) => s + (+a.monthlyIncome || 0), 0) + inv.monthly;
   // Si el fondo vive en una inversión, ya está contado en inv.total
   const emer = emerInv(data) ? 0 : +data.emerSaved || 0;
@@ -7676,6 +7680,7 @@ function InvestmentsSection(_p) {
       onMove: (inv, n) => { _p.onMove(inv, n); setOpen(null); },
       onCollect: inv => { _p.onCollect(inv); setOpen(null); },
       onRollover: inv => { _p.onRollover(inv); setOpen(null); } }),
+    (jarvisOn || data.jarvisPort) && e(JarvisPortfolio, { data, onSave: _p.onJarvis }),
     jarvisOn && e(JarvisCard, { data }));
 }
 
@@ -7723,6 +7728,47 @@ function jarvisEnabled() {
     if (q.indexOf('jarvis=0') !== -1) setJarvisFlag(false);
     return localStorage.getItem(JARVIS_KEY) === '1';
   } catch (err) { return false; }
+}
+// Lo que tienes en bolsa, según Jarvis: se trae con un código BUDGY:… que da Jarvis
+function parseJarvisCode(txt) {
+  try {
+    const d = JSON.parse(decodeURIComponent(escape(atob((txt || '').trim().replace(/^BUDGY:/i, '')))));
+    if (!d || d.jarvis !== 1 || !(+d.vale >= 0) || !Array.isArray(d.pos)) return null;
+    return { fecha: String(d.fecha || todayISO()).slice(0, 10), vale: Math.round(+d.vale || 0), metiste: Math.round(+d.metiste || 0),
+      pos: d.pos.slice(0, 40).map(p => ({ t: String(p.t || '').slice(0, 16), n: +p.n || 0, val: Math.round(+p.val || 0), paid: Math.round(+p.paid || 0) })).filter(p => p.t) };
+  } catch (e) { return null; }
+}
+function JarvisPortfolio(_p) {
+  const jp = _p.data.jarvisPort;
+  const [txt, setTxt] = useState(''), [msg, setMsg] = useState(''), [open, setOpen] = useState(!jp);
+  const load = v => {
+    const d = parseJarvisCode(v);
+    if (!d) { setMsg('Ese código no parece de Jarvis. En Jarvis, en «Lo que tengo», toca «Mandar a Budgy».'); return; }
+    _p.onSave(d); setTxt(''); setOpen(false); setMsg(`Listo: tu portafolio al ${fmtDate(d.fecha)}.`);
+  };
+  const gain = jp ? jp.vale - jp.metiste : 0, pctG = jp && jp.metiste > 0 ? gain / jp.metiste * 100 : 0;
+  const days = jp ? daysBetween(jp.fecha, todayISO()) : 0;
+  return e('div', { className: 'b-insight-box b-jport', style: { marginTop: 14 } },
+    e('div', { className: 'b-sh' }, e('h2', null, 'Tu portafolio en bolsa')),
+    jp ? e(React.Fragment, null,
+      e('div', { className: 'b-strip' },
+        e('div', null, e('div', { className: 'k' }, 'Vale hoy'), e('div', { className: 'v' }, moneyShort(jp.vale))),
+        e('div', null, e('div', { className: 'k' }, 'Metiste'), e('div', { className: 'v' }, moneyShort(jp.metiste))),
+        e('div', null, e('div', { className: 'k' }, gain >= 0 ? 'Ganas' : 'Pierdes'), e('div', { className: 'v ' + (gain >= 0 ? 'b-up' : 'b-down') }, (gain >= 0 ? '+' : '−') + moneyShort(Math.abs(gain))), e('div', { className: 's' }, `${gain >= 0 ? '+' : ''}${pctG.toFixed(1)}%`))),
+      e('div', { className: 'b-rows', style: { marginTop: 8 } }, jp.pos.slice().sort((a, b) => b.val - a.val).map(p => {
+        const g = p.val - p.paid;
+        return e('div', { key: p.t, className: 'b-jrow' }, e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, p.t), e('div', { className: 'b-d' }, `${p.n} ${p.n === 1 ? 'acción' : 'acciones'} · ${jp.vale > 0 ? Math.round(p.val / jp.vale * 100) : 0}% de tu portafolio`)),
+          e('div', { style: { textAlign: 'right' } }, e('div', { className: 'b-n b-num' }, fmt(p.val)), e('div', { className: 'b-d ' + (g >= 0 ? 'b-up' : 'b-down') }, `${g >= 0 ? '+' : '−'}${fmt(Math.abs(g))}`)));
+      })),
+      e('p', { className: 'b-cap', style: { marginTop: 6 } }, `Datos de Jarvis del ${fmtDate(jp.fecha)}${days > 7 ? ` (hace ${days} días)` : ''}. Ya cuenta en tu patrimonio.`),
+      !open && e('button', { className: 'b-textbtn', onClick: () => setOpen(true) }, 'Actualizar con un código nuevo')) :
+      e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Trae lo que tienes en GBM desde Jarvis: cuánto vale, cuánto metiste y cuánto ganas.'),
+    open && e(React.Fragment, null,
+      e('p', { className: 'b-d', style: { margin: '6px 0' } }, 'En Jarvis, en «Lo que tengo», toca «Mandar a Budgy» y pega aquí el código.'),
+      e('textarea', { className: 'b-textarea', rows: 2, value: txt, placeholder: 'Pega aquí el código BUDGY:… de Jarvis', 'aria-label': 'Código de Jarvis',
+        onChange: ev => { setTxt(ev.target.value); setMsg(''); if (/^\s*BUDGY:\S{20,}\s*$/i.test(ev.target.value)) load(ev.target.value); } }),
+      e('button', { className: 'b-primary', style: { marginTop: 8 }, disabled: !txt.trim(), onClick: () => load(txt) }, 'Cargar de Jarvis')),
+    msg && e('p', { className: 'b-note', role: 'status' }, msg));
 }
 function JarvisCard(_p) {
   const data = _p.data;
@@ -7802,6 +7848,7 @@ function MainApp(_ref22) {
     amount: Math.round(n * 100) / 100
   });
   const invProps = {
+    onJarvis: port => update({ jarvisPort: port }),
     onSave: (inv, fromCash) => update({
       investments: (data.investments || []).some(i => i.id === inv.id) ? data.investments.map(i => i.id === inv.id ? inv : i) : [...(data.investments || []), inv],
       invMoves: fromCash > 0 ? [...(data.invMoves || []), invMove(fromCash)] : data.invMoves || []
