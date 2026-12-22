@@ -4116,6 +4116,7 @@ function MoneyPlan(_p) {
         e('div', { className: 'b-kv' }, e('span', null, antojoName(a)), e('span', { className: 'b-num' }, fmt(antojoPrice(a)))),
         e('div', { className: 'b-pm-act' }, e('button', { className: 'b-secondary sm', onClick: () => change(a, { pausa: false, q: antojoToMonth(data, a, ym) }, `${antojoName(a)} regresó a ${mesLargo(ym)}.`) }, `Regresar a ${mesLargo(ym)}`))))),
     e('p', { className: 'b-note ' + (p.libre <= 0 ? 'warn' : 'good') }, tip),
+    p.libre > p.income * 0.25 && e('p', { className: 'b-note warn' }, `Ojo: ${fmt(p.libre)} libres al mes es mucho. Si a fin de mes no los ves juntos en tu cuenta, se están yendo en gastos que no anotas (tarjetas, transferencias, efectivo). Anótalos para que este plan sea real.`),
     e('p', { className: 'b-note', style: { marginTop: 4 } }, 'Es tu plan de un mes normal: lo que gastas en el día a día sale de tu ritmo. Para lo que puedes gastar hoy, mira Inicio.'));
 }
 function PresupuestoScreen(_p) {
@@ -5462,7 +5463,7 @@ function HealthNative(_p) {
     [urgent === 0, urgent === 0 ? 'Sin pagos urgentes' : `${urgent} ${urgent === 1 ? 'pago urgente' : 'pagos urgentes'}`],
     [emerPct >= 50, goal > 0 ? `Fondo de emergencia al ${emerPct}%` : 'Todavía no tienes fondo de emergencia'],
     (() => { const mm = monthlyModel(data); if (!mm.income) return null; const r = Math.round(mm.debts / mm.income * 100); return [r <= 36, r === 0 ? 'Sin pagos de deudas al mes' : `Tus deudas se llevan ${r}% de tu ingreso${r > 36 ? ' (lo sano es menos de 36%)' : ''}`]; })(),
-    (() => { const mm = monthlyModel(data); if (!mm.income) return null; const r = Math.round((mm.savings + Math.max(0, mm.surplus)) / mm.income * 100); return [r >= 10, r > 0 ? `Ahorras cerca del ${r}% de lo que ganas${r < 10 ? ' (la meta es 10% o más)' : ''}` : 'Hoy no te queda para ahorrar: la meta es 10% de lo que ganas']; })(),
+    (() => { const mm = monthlyModel(data); if (!mm.income) return null; const r = Math.round(mm.savings / mm.income * 100); return [r >= 10, r > 0 ? `Tu ahorro programado es ${r}% de lo que ganas${r < 10 ? ' (la meta es 10% o más)' : ''}` : 'Todavía no tienes ahorro programado: la meta es 10% de lo que ganas']; })(),
     (() => {
       const weekAgo = new Date(Date.now() - 6 * 864e5).toLocalISO().slice(0, 10);
       const n = new Set([...(data.cashTransactions || []), ...(data.cardTransactions || [])].map(t => t.date).filter(d => d && d >= weekAgo)).size;
@@ -7060,9 +7061,12 @@ function rule503020(data) {
   const fixedWants = (data.exps || []).filter(x => !x.saving && WANT_FIXED.includes(+x.catId)).reduce((s, x) => s + (+x.amount || 0), 0);
   const needs = fixedNeeds + m.debts + varNeeds, wants = fixedWants + varWants;
   const savings = m.income - needs - wants; // lo que queda (incluye tu ahorro programado)
+  // Ahorro de verdad = tu ahorro programado. Lo demás que "queda" no se sabe si se ahorra: si no lo ves
+  // juntarse en tu cuenta, son gastos que no se están anotando (tarjetas, transferencias, efectivo).
+  const saved = Math.min(Math.max(0, savings), m.savings), unknown = Math.max(0, savings - m.savings);
   const pct = v => Math.round(v / m.income * 100);
   const topWants = Object.keys(byCat).filter(k => !NEED_CATS.includes(k) && quickCat(k)).sort((a, b) => byCat[b] - byCat[a]).slice(0, 3).map(k => [quickCat(k).n, byCat[k]]);
-  return { income: m.income, needs, wants, savings, pn: pct(needs), pw: pct(wants), ps: pct(savings), src, topWants, debts: m.debts, programmed: m.savings };
+  return { income: m.income, needs, wants, savings, saved, unknown, pn: pct(needs), pw: pct(wants), ps: pct(saved), pu: pct(unknown), src, topWants, debts: m.debts, programmed: m.savings };
 }
 function Rule503020(_p) {
   const r = rule503020(_p.data);
@@ -7070,21 +7074,24 @@ function Rule503020(_p) {
   const rows = [
     ['Necesidades', r.needs, r.pn, 50, 'var(--indigo)', 'Renta, súper, transporte, salud, servicios y pagos de deudas'],
     ['Gustos', r.wants, r.pw, 30, 'var(--mango)', 'Comer fuera, café, salidas, plataformas, compras'],
-    ['Ahorro', Math.max(0, r.savings), Math.max(0, r.ps), 20, 'var(--emerald)', 'Lo que te queda: ahorro, inversión o abonos extra a deudas']
-  ];
+    ['Ahorro', r.saved, r.ps, 20, 'var(--emerald)', 'Tu ahorro programado (seguros, ahorro automático)'],
+    r.unknown > 0 && ['Sin explicar', r.unknown, r.pu, 0, 'var(--muted)', 'Te entra pero Budgy no sabe a dónde va']
+  ].filter(Boolean);
   // El consejo más útil según dónde está el desbalance
   const tips = [];
+  if (r.unknown > r.income * 0.05) tips.push(`Hay ${fmt(r.unknown)} al mes que Budgy no sabe a dónde se van. Si no los ves juntarse en tu cuenta, no es ahorro: son gastos sin anotar (compras con tarjeta, transferencias, efectivo). Anótalos y este reparto será real.`);
   if (r.savings < 0) tips.push(`En un mes normal gastas ${fmt(-r.savings)} más de lo que ganas. Empieza por recortar gustos.`);
-  else if (r.ps < 20) {
+  else if (r.ps < 20 && !(r.unknown > r.income * 0.05)) {
     if (r.pw > 30) tips.push(`Tus gustos se llevan ${r.pw}%. Bajarlos a 30% libera ${fmt(r.wants - r.income * 0.3)} al mes para ahorrar${r.topWants.length ? ` (lo que más pesa: ${r.topWants.map(t => t[0]).join(', ')})` : ''}.`);
     if (r.pn > 50) tips.push(`Tus necesidades se llevan ${r.pn}%${r.debts > r.income * 0.15 ? ': buena parte son deudas, liquidarlas es lo que más te libera' : '. Revisa pagos fijos que se puedan renegociar o cambiar'}.`);
     tips.push(`Para llegar a 20% de ahorro te faltan ${fmt(r.income * 0.2 - Math.max(0, r.savings))} al mes.`);
-  } else tips.push(`¡Muy bien! Ahorras ${r.ps}% de lo que ganas. Lo ideal es que ese dinero trabaje: fondo de emergencia primero, luego inversiones.`);
+  } else if (r.ps < 20) tips.push(`Tu ahorro seguro es ${r.ps}% (${fmt(r.saved)} al mes). Para llegar a 20% te faltan ${fmt(r.income * 0.2 - r.saved)} al mes, que puedes tomar de lo que hoy no sabes a dónde va.`);
+  else tips.push(`¡Muy bien! Ahorras ${r.ps}% de lo que ganas. Lo ideal es que ese dinero trabaje: fondo de emergencia primero, luego inversiones.`);
   return e('section', { 'data-tour': 'regla' },
     e('div', { className: 'b-sh' }, e('h2', null, 'Tu reparto ideal: 50 / 30 / 20')),
     e('div', { className: 'b-503020' }, rows.map(x => e('div', { key: x[0], className: 'b-r5' },
-      e('div', { className: 'b-r5-h' }, e('b', null, x[0]), e('span', { className: 'b-num' + (x[0] === 'Ahorro' ? (x[2] >= x[3] ? ' b-ok' : ' b-warn-t') : (x[2] > x[3] ? ' b-warn-t' : ' b-ok')) }, `${x[2]}%`), e('span', { className: 'b-d' }, `meta ${x[3]}%`)),
-      e('span', { className: 'b-track sm b-r5-t' }, e('i', { style: { width: Math.min(100, x[2]) + '%', background: x[4] } }), e('em', { style: { left: x[3] + '%' }, 'aria-hidden': 'true' })),
+      e('div', { className: 'b-r5-h' }, e('b', null, x[0]), e('span', { className: 'b-num' + (x[0] === 'Sin explicar' ? '' : x[0] === 'Ahorro' ? (x[2] >= x[3] ? ' b-ok' : ' b-warn-t') : (x[2] > x[3] ? ' b-warn-t' : ' b-ok')) }, `${x[2]}%`), x[3] > 0 && e('span', { className: 'b-d' }, `meta ${x[3]}%`)),
+      e('span', { className: 'b-track sm b-r5-t' }, e('i', { style: { width: Math.min(100, x[2]) + '%', background: x[4] } }), x[3] > 0 && e('em', { style: { left: x[3] + '%' }, 'aria-hidden': 'true' })),
       e('div', { className: 'b-d' }, `${fmt(x[1])} al mes · ${x[5]}`)))),
     tips.map((t, i) => e('p', { key: i, className: 'b-note' + (i === 0 && (r.savings < 0) ? ' warn' : '') }, t)),
     e(More, { title: '¿Qué es la regla 50/30/20?' }, e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Una guía sencilla para repartir lo que ganas: la mitad para lo indispensable, hasta 30% para lo que disfrutas y al menos 20% para tu futuro (ahorro, inversión o pagar deudas antes). No es ley: si tienes deudas caras, conviene mover parte de los gustos a pagarlas.'),
