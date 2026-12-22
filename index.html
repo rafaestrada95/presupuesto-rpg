@@ -7023,6 +7023,14 @@ const qLabel = (key, withYear) => { const [y, m, d] = key.split('-').map(Number)
 const qNext = key => { const [y, m, d] = key.split('-').map(Number); return d === 1 ? `${y}-${pad2(m)}-16` : m === 12 ? `${y + 1}-01-01` : `${y}-${pad2(m + 1)}-01`; };
 const antojoPrice = a => { const alt = (a.alt || []).find(x => x.n === a.elegido); return +(alt ? alt.precio : a.precio) || 0; };
 const antojoName = a => a.elegido && (a.alt || []).some(x => x.n === a.elegido) ? a.elegido : a.n;
+// Quincenas para antojos: lo que te quedaría al cierre de cada una, ya descontando
+// lo que toca apartar para tus metas de ahorro (acumulado hasta esa quincena)
+function antojoQs(sim, data) {
+  const qs = sim.map(q => ({ key: `${q.y}-${pad2(q.mo + 1)}-${q.half === 1 ? '01' : '16'}`, end: q.end, variable: q.variable }));
+  if (!qs.length) return qs;
+  const sched = (data.apartados || []).flatMap(a => goalSchedule(a, qs[qs.length - 1].key));
+  return qs.map(q => ({ ...q, metas: sched.filter(x => x.key <= q.key).reduce((s, x) => s + x.amt, 0), end: q.end - sched.filter(x => x.key <= q.key).reduce((s, x) => s + x.amt, 0) }));
+}
 function antojosPlan(data) {
   const items = (data.antojos || []).filter(a => a && a.n && a.q && !(a.pausa && !a.comprado));
   const cur = qKeyOf(todayISO());
@@ -7031,7 +7039,7 @@ function antojosPlan(data) {
   // Quincenas desde hoy hasta la última de tu lista, con lo que te quedaría al cierre de cada una (sin antojos)
   let n = 0; for (let k = cur; k < lastQ && n < 40; k = qNext(k)) n++;
   const sim = simulateQuincenas(data, Math.min(40, Math.max(1, n)));
-  const qs = sim.quincenas.map(q => ({ key: `${q.y}-${pad2(q.mo + 1)}-${q.half === 1 ? '01' : '16'}`, end: q.end, variable: q.variable }));
+  const qs = antojoQs(sim.quincenas, data);
   // Igual que Jarvis: colchón = el mayor día a día de una quincena; lo seguro nunca deja una quincena siguiente en negativo
   const colchon = Math.max(0, ...qs.slice(1).map(q => q.variable), qs.length === 1 ? qs[0].variable : 0);
   const rows = qs.map((q, i) => {
@@ -7055,7 +7063,7 @@ function antojosPlan(data) {
 function antojosSpread(data, share) {
   const cur = qKeyOf(todayISO());
   const sim = simulateQuincenas(data, 24).quincenas;
-  const qs = sim.map(q => ({ key: `${q.y}-${pad2(q.mo + 1)}-${q.half === 1 ? '01' : '16'}`, end: q.end, variable: q.variable }));
+  const qs = antojoQs(sim, data);
   const colchon = Math.max(0, ...qs.slice(1).map(q => q.variable));
   const cap = qs.map((q, i) => Math.max(0, Math.min(...qs.slice(i).map(x => x.end)) - colchon) * share);
   const used = qs.map(() => 0); // lo planeado acumulado en cada quincena
@@ -7096,7 +7104,7 @@ function parseAntojos(txt) {
 function antojoRoom(data, excludeId) {
   const cur = qKeyOf(todayISO());
   const sim = simulateQuincenas(data, 26).quincenas;
-  const qs = sim.map(q => ({ key: `${q.y}-${pad2(q.mo + 1)}-${q.half === 1 ? '01' : '16'}`, end: q.end, variable: q.variable }));
+  const qs = antojoQs(sim, data);
   const colchon = Math.max(0, ...qs.slice(1).map(q => q.variable));
   const pend = (data.antojos || []).filter(a => a && !a.comprado && a.q && !a.pausa && a.id !== excludeId).map(a => ({ q: a.q < cur ? cur : a.q, v: antojoPrice(a) }));
   const libre = qs.map((q, i) => Math.max(0, Math.min(...qs.slice(i).map(x => x.end)) - colchon) - pend.filter(p => p.q <= q.key).reduce((s, p) => s + p.v, 0));
@@ -7223,7 +7231,7 @@ function AntojosSection(_p) {
           e(CatIcon, { c: { fg: '#8A8F98', bg: 'rgba(138,143,152,.14)', p: ANTOJO_IC } }),
           e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, antojoName(a)), e('div', { className: 'b-d' }, a.cat)),
           e('span', { className: 'b-n b-num' }, fmt(antojoPrice(a))))))),
-      e(More, { title: '¿Qué es «te alcanza»?' }, e('p', { className: 'b-note', style: { marginTop: 0 } }, `«Lo seguro» es lo que puedes gastar sin que ninguna quincena siguiente quede en negativo, dejando un colchón de ${fmt(plan.colchon)} (una quincena de tu día a día). No cuenta tu fondo de emergencia ni lo que quieras invertir.`))),
+      e(More, { title: '¿Qué es «te alcanza»?' }, e('p', { className: 'b-note', style: { marginTop: 0 } }, `«Lo seguro» es lo que puedes gastar sin que ninguna quincena siguiente quede en negativo, dejando un colchón de ${fmt(plan.colchon)} (una quincena de tu día a día). Ya descuenta lo que toca apartar para tus metas de ahorro. No cuenta tu fondo de emergencia ni lo que quieras invertir.`))),
     plan.pendiente > 0 && !arrange && e('button', { className: 'b-secondary wide', style: { marginTop: 12 }, onClick: () => setArrange(true) }, 'Acomodar en el año'),
     plan.pendiente > 0 && arrange && e('div', { className: 'b-form' },
       e('div', { className: 'b-ant-h' }, e('b', null, 'Acomodar en el año'), e('button', { className: 'b-textbtn', onClick: () => { setArrange(false); setShare(null); } }, 'Cerrar')),

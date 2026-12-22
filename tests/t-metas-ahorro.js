@@ -30,3 +30,15 @@ run(async ({ p, ok, load, D }) => {
   await p.click('[data-tour="plan-mes"] .b-chip:has-text("ene")'); await p.waitForTimeout(300);
   ok('plan del mes: fila metas', /Metas de ahorro.*?\$10,000/.test((await p.innerText('[data-tour="plan-mes"]')).replace(/\s+/g, ' ')), true);
 });
+// Antojos descuentan las metas de ahorro
+run(async ({ p, ok, load }) => {
+  await p.clock.setFixedTime(new Date('2026-12-22T10:00:00'));
+  const d0 = { q1: '52500', q2: '52500', saldoDebito: '40000', balanceDate: '2026-12-22', balanceAt: Date.now(), antojos: [{ id: 'x1', n: 'Reloj', cat: 'Relojes', precio: 10000, q: '2027-02-01' }] };
+  await load(base(d0));
+  const r0 = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); return [antojosPlan(d).byKey['2027-02-01'].seguro, antojoRoom(d).find(r => r.key === '2027-02-01').room]; });
+  await load(base({ ...d0, apartados: [{ id: 'a1', name: 'Viaje', goal: 30000, saved: 0, perQ: 5000, when: '', moves: [] }] }));
+  const r1 = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); return [antojosPlan(d).byKey['2027-02-01'].seguro, antojoRoom(d).find(r => r.key === '2027-02-01').room]; });
+  // Para el 1 feb ya apartaste 16 dic, 1 ene, 16 ene, 1 feb = 20,000 (y siguen 10,000 después, que también limitan lo seguro)
+  ok('lo seguro baja por las metas', r0[0] - r1[0] >= 20000, true);
+  ok('lo que cabe baja por las metas', r0[1] - r1[1] >= 20000, true);
+});
