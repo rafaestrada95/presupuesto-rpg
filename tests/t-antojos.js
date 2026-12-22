@@ -20,6 +20,16 @@ run(async ({ p, ok, load, unlock, D }) => {
   ok('lista cargada', (await D()).antojos.length, 5); ok('mensaje', /5 antojos agregados/.test(await sec()), true);
   await p.fill('[data-tour="antojos"] textarea', CODE); await p.click('[data-tour="antojos"] button:has-text("Cargar lista")'); await p.waitForTimeout(800);
   ok('no duplica', (await D()).antojos.length, 5);
+  // Un código corregido arregla la categoría de los que ya tenías, sin tocar precio ni quincena
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); d.antojos.find(a => a.n === 'Traje C').precio = 9500; localStorage.setItem('mipres-data-v6', JSON.stringify(d)); });
+  await p.reload(); await unlock(); await p.click('.b-tab:has-text("Metas")'); await p.waitForTimeout(300); await p.click('[data-tour="antojos"] summary:has-text("Cargar una lista")');
+  const FIX = 'ANTOJOS:' + Buffer.from(JSON.stringify(LIST.map(a => a.n === 'Traje C' ? { ...a, cat: 'Trajes', precio: 1 } : a)), 'utf8').toString('base64');
+  await p.fill('[data-tour="antojos"] textarea', FIX); await p.click('[data-tour="antojos"] button:has-text("Cargar lista")'); await p.waitForTimeout(1300);
+  const tc = (await D()).antojos.find(a => a.n === 'Traje C');
+  ok('corrige categoría', tc.cat, 'Trajes'); ok('respeta tu precio', tc.precio, 9500); ok('no duplica al corregir', (await D()).antojos.length, 5);
+  ok('mensaje de corrección', /0 antojos agregados y 1 con categoría corregida \(4 ya estaban igual\)/.test(await sec()), true);
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); const t = d.antojos.find(a => a.n === 'Traje C'); t.cat = 'Ropa'; t.precio = 9000; localStorage.setItem('mipres-data-v6', JSON.stringify(d)); });
+  await p.reload(); await unlock(); await p.click('.b-tab:has-text("Metas")'); await p.waitForTimeout(300);
   // Lo seguro por quincena = misma lógica que Jarvis, comparado contra lo planeado acumulado
   const P = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); const a = antojosPlan(d); const s = simulateQuincenas(d, a.rows.length - 1).quincenas;
     const col = Math.max(...s.slice(1).map(q => q.variable)); const ends = s.map(q => q.end);
