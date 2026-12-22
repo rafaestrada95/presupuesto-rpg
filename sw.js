@@ -1,7 +1,7 @@
 /* Budgy · funciona sin internet.
    La app se pide primero a la red (para recibir actualizaciones) y, si no hay
    conexión, se sirve la última copia guardada. */
-const VERSION = 'budgy-v3';
+const VERSION = 'budgy-v4';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './vendor/react.production.min.js', './vendor/react-dom.production.min.js'];
 const CDN = /(^|\.)cdnjs\.cloudflare\.com$|(^|\.)fonts\.(googleapis|gstatic)\.com$/;
 
@@ -18,7 +18,8 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (req.mode === 'navigate') {
-    event.respondWith(fetch(req).then(res => {
+    // Siempre la versión publicada (sin la caché del navegador); sin internet, la última copia
+    event.respondWith(fetch(req.url, { cache: 'no-store', credentials: 'same-origin' }).then(res => {
       const copy = res.clone();
       caches.open(VERSION).then(c => c.put('./index.html', copy));
       return res;

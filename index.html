@@ -1014,7 +1014,27 @@ function attachBtn(id,fn){var el=document.getElementById(id);if(!el)return;var t
 attachBtn('bc',pinClear);
 pinInit();
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});}catch(e){}
-if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){window.addEventListener('load',function(){navigator.serviceWorker.register('./sw.js').catch(function(){});});}
+if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){window.addEventListener('load',function(){navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(function(){});});}
+/* Actualizaciones solas: en el iPhone, al volver a abrir Budgy muchas veces no se recarga la página
+   (iOS solo la despierta), así que nunca llegaba la versión nueva. Al volver a la app se revisa si hay
+   una versión nueva publicada y, si la hay, se recarga. Tus datos viven en este teléfono y no se tocan. */
+(function(){
+  if(location.protocol.indexOf('http')!==0||!window.fetch)return;
+  var seen=null,hiddenAt=0,busy=false;
+  function stamp(){return fetch('./index.html',{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')):null;}).catch(function(){return null;});}
+  stamp().then(function(v){seen=v;});
+  function check(){
+    if(busy||!seen)return;busy=true;
+    try{navigator.serviceWorker&&navigator.serviceWorker.getRegistration().then(function(r){r&&r.update();}).catch(function(){});}catch(e){}
+    stamp().then(function(v){busy=false;if(v&&v!==seen){seen=v;location.reload();}});
+  }
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState==='hidden'){hiddenAt=Date.now();return;}
+    if(Date.now()-hiddenAt>15000)check();
+  });
+  window.addEventListener('pageshow',function(e){if(e.persisted)check();});
+  setInterval(function(){if(document.visibilityState==='visible')check();},30*60*1000);
+})();
 
 </script>
 <script src="vendor/react.production.min.js"></script>
@@ -6805,7 +6825,12 @@ function AntojosSection(_p) {
     if (!got || !got.length) { setMsg('Ese código no trae una lista de antojos.'); return; }
     const have = new Set(list.map(a => a.n.toLowerCase()));
     const fresh = got.filter(a => !have.has(a.n.toLowerCase()));
-    save([...list, ...fresh]); setCode(''); setMsg(`Listo: ${fresh.length} ${fresh.length === 1 ? 'antojo' : 'antojos'} agregados${got.length > fresh.length ? ` (${got.length - fresh.length} ya estaban)` : ''}.`);
+    // Los que ya tenías: solo se corrige la categoría (tu precio, quincena y compras se respetan)
+    const byName = Object.fromEntries(got.map(a => [a.n.toLowerCase(), a]));
+    let fixed = 0;
+    const kept = list.map(a => { const g = byName[a.n.toLowerCase()]; if (g && g.cat && g.cat !== a.cat) { fixed++; return { ...a, cat: g.cat }; } return a; });
+    save([...kept, ...fresh]); setCode('');
+    setMsg(`Listo: ${fresh.length} ${fresh.length === 1 ? 'antojo agregado' : 'antojos agregados'}${fixed ? ` y ${fixed} con categoría corregida` : ''}${got.length > fresh.length + fixed ? ` (${got.length - fresh.length - fixed} ya estaban igual)` : ''}.`);
   };
   return e('section', { 'data-tour': 'antojos' },
     e('div', { className: 'b-sh' }, e('h2', null, 'Antojos')),
