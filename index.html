@@ -983,6 +983,22 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 
 .b-estbox{border:1px dashed var(--border);background:var(--surface)}
 .b-estbox>b{display:block;margin-bottom:6px}
+
+.b-cardpro>b{display:block;margin-bottom:6px}
+.b-cardpro-opts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.b-cardpro-opts>div{border-radius:12px;padding:8px;background:var(--surface);display:flex;flex-direction:column;gap:2px;min-width:0}
+.b-cardpro-opts span{font-size:.72rem;color:var(--muted);line-height:1.2}
+.b-cardpro-opts b{font-size:.95rem}
+.b-cardpro-opts small{font-size:.68rem;color:var(--muted);line-height:1.25}
+.b-cardpro-opts .good b{color:var(--good)}
+.b-cardpro-opts .warn b{color:var(--mango)}
+.b-cardpro-opts .bad b{color:var(--danger)}
+
+.b-cardcat{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;max-height:220px;overflow:auto}
+.b-cardcat-i{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;padding:7px 12px;font:inherit;font-size:.88rem;display:inline-flex;gap:6px;align-items:baseline}
+.b-cardcat-i small{color:var(--muted);font-size:.72rem}
+.b-cardcat-i.sel{border-color:var(--indigo);background:var(--indigo);color:#fff}
+.b-cardcat-i.sel small{color:#fff}
 </style>
 </head>
 <body>
@@ -2268,6 +2284,44 @@ function cardPayEstimate(c, owed) {
   const lim = +c.creditLimit || 0;
   const min = owed > 0 ? Math.min(owed, Math.ceil(Math.max(owed * 0.015, lim * 0.0125) / 10) * 10) : 0;
   return { pngi: owed, min };
+}
+// Tasa de interés de la tarjeta: la tuya si la pusiste; si no, la promedio de Banxico para quien no paga el total,
+// según el tipo de tarjeta (Indicadores Básicos de Tarjetas de Crédito, dic 2025: Clásica 40.7%, Oro 39.0%, Platino 28.0%)
+const IVA = 0.16;
+// Tarjetas de crédito comunes en México: nombre y tipo (C = Clásica, O = Oro, P = Platino)
+const CARD_CATALOG = [
+  ['BBVA Azul', 'C'], ['BBVA Oro', 'O'], ['BBVA Platinum', 'P'], ['BBVA Infinite', 'P'], ['BBVA Afinidad UNAM', 'C'], ['BBVA Educación', 'C'],
+  ['Santander LikeU', 'C'], ['Santander Free', 'C'], ['Santander Fiesta Rewards Clásica', 'C'], ['Santander Fiesta Rewards Oro', 'O'], ['Santander Fiesta Rewards Platino', 'P'], ['Santander Gold', 'O'], ['Santander Platinum', 'P'], ['Santander Aeroméxico', 'O'], ['Santander Aeroméxico Platinum', 'P'],
+  ['Banamex Clásica', 'C'], ['Banamex Oro', 'O'], ['Banamex Platinum', 'P'], ['Banamex Simplicity', 'C'], ['Banamex Costco', 'C'], ['Banamex Rewards', 'O'], ['Banamex Premier', 'P'], ['Banamex Prestige', 'P'], ['Banamex Teletón', 'C'],
+  ['Banorte Clásica', 'C'], ['Banorte Oro', 'O'], ['Banorte Platinum', 'P'], ['Banorte Por Ti', 'C'], ['Banorte Mujer', 'C'], ['Banorte United Universe', 'P'],
+  ['HSBC Clásica', 'C'], ['HSBC 2Now', 'C'], ['HSBC Zero', 'C'], ['HSBC Oro', 'O'], ['HSBC Viva', 'O'], ['HSBC Premier', 'P'],
+  ['Scotiabank Tradicional', 'C'], ['Scotiabank Oro', 'O'], ['Scotiabank Platinum', 'P'], ['Scotiabank AMEX', 'O'],
+  ['American Express Verde', 'C'], ['American Express Gold', 'O'], ['American Express Gold Elite', 'O'], ['American Express Platinum', 'P'], ['American Express Aeroméxico', 'O'],
+  ['Inbursa Clásica', 'C'], ['Inbursa Oro', 'O'], ['Inbursa Platinum', 'P'], ['Inbursa Walmart', 'C'], ['Inbursa Sanborns', 'C'],
+  ['Banregio', 'C'], ['Afirme', 'C'], ['Banbajío', 'C'], ['Hey Banco', 'C'], ['Invex Volaris', 'C'], ['Invex Platinum', 'P'],
+  ['Nu', 'C'], ['Stori', 'C'], ['Klar', 'C'], ['Mercado Pago', 'C'], ['Rappi Card', 'C'], ['Didi Card', 'C'], ['Plata', 'C'], ['Vexi', 'C'], ['Uala', 'C'],
+  ['Liverpool', 'C'], ['Liverpool Visa', 'C'], ['Palacio de Hierro', 'C'], ['Sears', 'C'], ['Coppel', 'C'], ['Suburbia', 'C']
+];
+const TIER = { C: ['Clásica', 40.7], O: ['Oro', 39.0], P: ['Platino', 28.0] };
+const catalogCard = name => { const n = (name || '').trim().toLowerCase(); return n ? CARD_CATALOG.find(x => x[0].toLowerCase() === n) : null; };
+function cardRate(c) {
+  if (+c.interestRate > 0) return { rate: +c.interestRate, real: true, label: 'tu tasa' };
+  const n = (c.name || '').toLowerCase(), cat = catalogCard(c.name);
+  const t = c.cardTier && TIER[c.cardTier] ? TIER[c.cardTier] : cat ? TIER[cat[1]] : /platin|black|infinite|reserve|centurion|premier|prestige/.test(n) ? TIER.P : /gold|oro/.test(n) ? TIER.O : TIER.C;
+  return { rate: t[1], real: false, tier: t[0], label: `promedio de tarjetas ${t[0]} (Banxico)` };
+}
+// Qué pasa si solo pagas el mínimo cada mes: mínimo de Banxico = lo mayor entre
+// 1.5% del saldo + intereses + IVA, y 1.25% del límite. Simula mes a mes hasta liquidar.
+function cardMinOnly(c, owed) {
+  const r = cardRate(c).rate / 100 / 12, lim = +c.creditLimit || 0;
+  let B = Math.max(0, +owed || 0), months = 0, interest = 0, first = null;
+  while (B > 0.5 && months < 600) {
+    const i = B * r * (1 + IVA);
+    const pay = Math.min(B + i, Math.max(B * 0.015 + i, lim * 0.0125));
+    if (first == null) first = { pay, interest: i };
+    interest += i; B = B + i - pay; months++;
+  }
+  return { months, interest, first: first || { pay: 0, interest: 0 }, never: months >= 600 };
 }
 // Fechas de una tarjeta. El día de corte cierra el estado de cuenta (lo que compras ese día entra en él).
 // Lo que compras hoy entra en el siguiente corte y se paga en la primera fecha de pago después de ese corte.
@@ -4937,8 +4991,8 @@ function debtQuestions(df, cards) {
     id: 'kind'
   }, {
     id: 'name',
-    q: df.type === 'informal' ? '¿A quién le debes?' : df.type === 'deadline' ? '¿Quién te está cobrando?' : '¿Cómo le llamas a esta deuda?',
-    help: 'Es solo para que tú la reconozcas.',
+    q: df.type === 'informal' ? '¿A quién le debes?' : df.type === 'deadline' ? '¿Quién te está cobrando?' : df.type === 'tarjeta' ? '¿Qué tarjeta es?' : '¿Cómo le llamas a esta deuda?',
+    help: df.type === 'tarjeta' ? 'Elígela de la lista: así Budgy sabe cuánto interés cobra.' : 'Es solo para que tú la reconozcas.',
     fields: [{ k: 'name', kind: 'text', ph: df.type === 'informal' ? 'Ej. Mi hermana' : df.type === 'tarjeta' ? 'Ej. Tarjeta BBVA' : df.type === 'plan' ? 'Ej. Pantalla a 12 meses' : df.type === 'deadline' ? 'Ej. Coppel, SAT…' : 'Ej. Crédito de nómina' }],
     required: ['name']
   }];
@@ -5033,6 +5087,14 @@ function AddDebtSheet(_p) {
       value: df[f.k] || '',
       autoFocus: cur.fields.indexOf(f) === 0 && f.kind !== 'date'
     };
+    if (f.kind === 'text' && f.k === 'name' && df.type === 'tarjeta') {
+      const q = (df.name || '').toLowerCase().trim();
+      const hits = CARD_CATALOG.filter(x => !q || q.split(/\s+/).every(w => x[0].toLowerCase().includes(w))).slice(0, q ? 12 : 10);
+      return h(React.Fragment, null,
+        h('input', { ...common, className: 'b-in text', placeholder: 'Busca tu tarjeta: BBVA, Nu, Santander…', autoComplete: 'off', onChange: e => { set('name', e.target.value); set('cardTier', ''); } }),
+        h('div', { className: 'b-cardcat', role: 'list' }, hits.map(x => h('button', { key: x[0], type: 'button', className: 'b-cardcat-i' + (df.name === x[0] ? ' sel' : ''), onClick: () => { set('name', x[0]); set('cardTier', x[1]); } }, x[0], h('small', null, TIER[x[1]][0])))),
+        h('p', { className: 'b-d', style: { margin: '6px 0 0' } }, '¿No está? Escribe el nombre como quieras.'));
+    }
     if (f.kind === 'text') return h('input', { ...common, className: 'b-in text', placeholder: f.ph, autoComplete: 'off', onChange: e => set(f.k, e.target.value) });
     if (f.kind === 'date') {
       const plus = days => { const d = new Date(); d.setDate(d.getDate() + days); return d.toLocalISO().slice(0, 10); };
@@ -5287,6 +5349,19 @@ function DebtSheet(_p) {
         e('p', { className: 'b-note' }, e('b', null, `Fecha límite: día ${d.dueDay}. `), `Tienes hasta el ${fmtDay(dt.due)} para pagar ese total sin intereses. Si pagas menos, te cobran intereses sobre lo que quede.`),
         e('p', { className: 'b-note good' }, `Por eso lo que compres hoy lo pagas hasta el ${fmtDay(dt.due)}: ${dt.daysToDue} días.`));
     })()),
+    d.type === 'tarjeta' && bal > 0 && (() => {
+      const cr = cardRate(d), mo = cardMinOnly(d, bal), monthInt = bal * cr.rate / 100 / 12 * (1 + IVA);
+      const yrs = mo.months >= 24 ? `${(mo.months / 12).toFixed(1).replace('.0', '')} años` : `${mo.months} meses`;
+      return e('div', { className: 'b-breakdown b-cardpro', style: { marginTop: 12 } },
+        e('b', null, '¿Cuánto te cuesta esta tarjeta?'),
+        e('div', { className: 'b-kv' }, e('span', null, 'Tasa de interés al año'), e('b', { className: 'b-num' }, `${cr.rate}%` + (cr.real ? '' : ' aprox.'))),
+        e('div', { className: 'b-d' }, cr.real ? 'La que pusiste de tu estado de cuenta. Más IVA de 16% sobre los intereses.' : `Es el ${cr.label}. La tuya exacta viene en tu estado de cuenta («tasa de interés anual»); ponla en «Editar datos».`),
+        e('div', { className: 'b-cardpro-opts' },
+          e('div', { className: 'good' }, e('span', null, 'Si pagas todo'), e('b', { className: 'b-num' }, fmt(bal)), e('small', null, '$0 de intereses')),
+          e('div', { className: 'warn' }, e('span', null, 'Si no pagas nada'), e('b', { className: 'b-num' }, `+${fmt(monthInt)}`), e('small', null, 'de intereses al mes, más recargo')),
+          e('div', { className: 'bad' }, e('span', null, 'Si pagas solo el mínimo'), e('b', { className: 'b-num' }, fmt(mo.first.pay)), e('small', null, mo.never ? 'nunca terminas de pagar' : `tardas ${yrs} y pagas ${fmt(mo.interest)} de intereses`))),
+        e('p', { className: 'b-note', style: { margin: '8px 0 0' } }, mo.interest > 100 ? `Pagando todo te ahorras ${fmt(mo.interest)}. Es la deuda más cara que puedes tener: págala completa siempre que puedas.` : 'Págala completa cada mes y nunca te cobra intereses.'));
+    })(),
     d.type === 'tarjeta' && (() => {
       const est = cardPayEstimate(d, bal), dt = cardDates(d);
       const real = +d.pngi > 0 && !d.payEst;
@@ -5337,7 +5412,7 @@ function DebtSheet(_p) {
           d.type === 'tarjeta' && e(Field, { label: 'Día de corte', value: ef.cutDay, help: 'El día que el banco cierra tu mes. Lo que compres después lo pagas hasta el mes siguiente.', onChange: v => setEf({ ...ef, cutDay: v.replace(/\D/g, '').slice(0, 2) }) }),
           e(Field, { label: d.type === 'tarjeta' ? 'Pago mínimo' : 'Pago al mes', value: ef.pay, onChange: v => setEf({ ...ef, pay: v }) }),
           d.type === 'tarjeta' && e(Field, { label: 'Pago para no generar intereses', value: ef.pngi, ph: 'Viene en tu estado de cuenta', help: 'Si lo pones, Budgy aparta ese pago (el sano) en lugar del mínimo.', onChange: v => setEf({ ...ef, pngi: v }) }),
-          (d.type === 'tarjeta' || d.type === 'prestamo') && e(Field, { label: 'Interés al año (%)', value: ef.interestRate, onChange: v => setEf({ ...ef, interestRate: v }) })),
+          (d.type === 'tarjeta' || d.type === 'prestamo') && e(Field, { label: 'Interés al año (%)', value: ef.interestRate, help: d.type === 'tarjeta' ? 'En tu estado de cuenta: «Tasa de interés anual ordinaria». Si no la pones, Budgy usa la promedio de Banxico.' : undefined, onChange: v => setEf({ ...ef, interestRate: v }) })),
       e(Field, { label: d.type === 'tarjeta' ? 'Fecha límite de pago (día)' : 'Día de pago', value: ef.dueDay, help: d.type === 'tarjeta' ? 'El último día para pagar sin intereses ni recargos.' : null, onChange: v => setEf({ ...ef, dueDay: v.replace(/\D/g, '').slice(0, 2) }) }),
       e('button', { className: 'b-primary', onClick: saveEdit }, 'Guardar cambios')),
     e('div', { className: 'b-sheet-foot' }, e(ConfirmDelete, { label: 'Borrar esta deuda', onYes: () => { a.onDelDebt(d.id); _p.onClose(); } })));
