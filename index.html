@@ -903,6 +903,13 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-sheet .b-inlink{display:block;margin:2px auto 6px;font-size:.92rem}
 
 .b-hero .b-chg{display:block;margin-top:2px;font-size:.92rem}
+
+.b-wm-open{cursor:pointer}
+.b-wm-chev{margin-left:6px;color:var(--muted);font-size:.85em}
+.b-wm-det{grid-column:1/-1;margin:6px 0 4px 44px;padding:6px 0 0;border-top:1px dashed var(--border)}
+.b-wm-det .b-kv{padding:4px 0;font-size:.92rem}
+.b-wm-top{margin-top:14px;padding:12px 14px;border-radius:var(--r-c);background:var(--surface)}
+.b-wm-top .b-kv{padding:5px 0}
 </style>
 </head>
 <body>
@@ -3987,49 +3994,9 @@ function PresupuestoScreen(_p) {
     className: 'b-note'
   }, 'Así se reparte tu quincena completa, contando lo que ya pagaste y tu ritmo normal de gasto. Lo que tienes libre hoy está en Inicio.'), pred && h('p', {
     className: 'b-note' + (pred.type === 'warn' ? ' warn' : '')
-  }, pred.msg)), hasCats && h('section', {
-    'data-tour': 'categorias'
-  }, h('div', {
-    className: 'b-sh'
-  }, h('h2', null, '¿En qué se va tu dinero?')), byCat.none > 0 && h('p', {
-    className: 'b-note',
-    style: {
-      marginTop: 0
-    }
-  }, 'Sin contar ', fmt(byCat.none), ' que anotaste antes de las categorías.'), !(data.varExps || []).length && h('p', {
-    className: 'b-note',
-    style: {
-      marginTop: 0
-    }
-  }, 'Ponle límite a cada categoría en “Tus límites por categoría” y Budgy te avisa cuando te acerques.'), catRows.map(k => {
-    const c = quickCat(k) || {
-      n: 'Sin categoría',
-      fg: '#6B7280',
-      bg: 'rgba(107,114,128,.14)',
-      p: quickCat('v6').p
-    };
-    const lim = catLimit(data, k);
-    const ratio = lim ? byCat[k] / lim : 0;
-    return h('div', {
-      key: k,
-      className: 'b-bar-row'
-    }, h('span', {
-      className: 'b-bar-k'
-    }, h(CatIcon, {
-      c: c
-    }), c.n), h('span', {
-      className: 'b-bar-v b-num'
-    }, fmt(byCat[k]), lim > 0 && h('span', {
-      className: 'b-bar-lim'
-    }, ' de ', fmt(lim))), h('span', {
-      className: 'b-track sm'
-    }, h('i', {
-      style: {
-        width: (lim ? Math.min(100, ratio * 100) : byCat[k] / catMax * 100).toFixed(1) + '%',
-        background: ratio > 1 ? 'var(--danger)' : ratio >= 0.8 ? 'var(--mango)' : 'var(--sky)'
-      }
-    })));
-  })), (() => {
+  }, pred.msg)), h(WhereMoney, {
+    data: data
+  }), (() => {
     const hm = hormigaMonth(data);
     return hm.total > 0 && h('section', null, h('div', {
       className: 'b-sh'
@@ -5848,7 +5815,11 @@ function FreshStartSheet(_p) {
     // Si ya te depositaron, esa quincena ya está en lo que tienes hoy: se registra para no sumarla dos veces
     if (payNow && f.gotPaid && !paydays.some(p => p.quincena === payNow.key)) paydays = [...paydays, { quincena: payNow.key, amount: payNow.amount, addedAt: payNow.date, ts: ts - 1000 }];
     if (payNow && !f.gotPaid) paydays = paydays.filter(p => p.quincena !== payNow.key);
+    // Lo que salió sin anotar: lo que Budgy calculaba menos lo que tienes, sin los pagos fijos que marcaste como hechos aquí
+    const newlyPaid = (data.exps || []).filter(x => !expCard(x, data) && paidExps[`${x.id}_${month}`] && !(data.paidExps || {})[`${x.id}_${month}`]).reduce((s, x) => s + (+x.amount || 0), 0);
+    const u = untrackedEntry(data, f.debit, f.cash, newlyPaid);
     return {
+      untracked: u ? [...(data.untracked || []), u].slice(-120) : data.untracked || [],
       saldoDebito: f.debit || '0', saldoEfectivo: f.cash || '0', balanceDate: today, balanceAt: ts, q1: f.q1, q2: f.q2, paySchedule: f.schedule,
       debts: [...cards, ...added, ...others, ...addedDebts], exps, paidExps, paydays, overdue, emerSaved: f.emerSaved, emerGoal: f.emerGoal, freshStartAt: today
     };
@@ -6419,7 +6390,7 @@ const TOUR_STEPS = [
     empty: d => !spendTx(d).length, ed: 'Aquí verás cuánto llevas gastado y cada gasto, del más nuevo al más viejo. Se llena cuando usas «Anotar».' },
   { k: 'quincena', tab: 'presupuesto', t: 'Cómo se reparte tu quincena', d: 'Cuánto se va en pagos fijos, deudas y gasto diario, y cuánto te sobra.',
     ed: 'Aquí verás cómo se reparte tu quincena. Primero dinos cuánto ganas: toca tu inicial, arriba en Inicio.' },
-  { k: 'categorias', tab: 'presupuesto', t: '¿En qué se va tu dinero?', d: 'Tus gastos del mes por categoría. Si les pones límite, la barra te avisa al acercarte.',
+  { k: 'categorias', tab: 'presupuesto', t: '¿A dónde se va tu dinero?', d: 'Todo lo que salió este mes por categoría: pagos fijos, gastos, deudas y lo que salió sin anotar. Toca una para ver en qué exactamente.',
     ed: 'Cuando anotes gastos, aquí verás cuánto va en comida, súper, transporte y más.' },
   { k: 'regla', tab: 'presupuesto', t: 'La regla 50/30/20', d: 'Una guía sencilla: la mitad para lo necesario, 30% para gustos y 20% para ahorrar.',
     ed: 'Cuando nos digas cuánto ganas, aquí verás si tu dinero está bien repartido entre necesidades, gustos y ahorro.' },
@@ -6457,6 +6428,9 @@ NEWS.push({ id: 'ahorro-1', when: d => (d.exps || []).some(x => x.saving),
     { k: 'ahorros', tab: 'metas', t: 'Tu ahorro acumulado', d: 'Toca cada seguro y pon lo que dice tu estado de cuenta y cuánto te rinde al año. Budgy le suma cada pago y sus rendimientos.' },
     { k: 'anotar', tab: 'inicio', t: '¿Te llegó dinero?', d: 'Toca «Anotar» y luego «¿Te llegó dinero? Anota un ingreso». Se suma a tu cuenta al momento.' }
   ] });
+NEWS.push({ id: 'adonde-1', when: d => (d.exps || []).length > 0 || spendTx(d).length > 0,
+  t: 'Nuevo: a dónde se va tu dinero', d: 'Todo lo que sale cada mes por categoría, con el detalle de cada una y en lo que más gastas. También lo que salió sin anotar.',
+  steps: [{ k: 'categorias', tab: 'presupuesto', t: '¿A dónde se va tu dinero?', d: 'Pagos fijos, gastos, deudas y lo que salió sin anotar. Toca una categoría para ver en qué exactamente; abajo, en lo que más gastas.' }] });
 const pendingNews = (data, prefs) => NEWS.find(n => !(prefs.newsSeen || []).includes(n.id) && n.when(data)) || null;
 const TOUR_TAB_NAME = { inicio: 'Inicio', movs: 'Movimientos', presupuesto: 'Presupuesto', metas: 'Metas' };
 function HelpBtn(_p) {
@@ -6526,6 +6500,89 @@ function GuidedTour(_p) {
         i > 0 && e('button', { className: 'b-gt-back', onClick: () => setI(i - 1) }, 'Atrás'),
         e('button', { ref: nextRef, className: 'b-gt-next', onClick: () => last ? _p.onClose() : setI(i + 1) }, last ? 'Listo' : 'Siguiente')),
       last && only && !_p.steps && e('button', { className: 'b-gt-all', onClick: _p.onAll }, 'Ver el recorrido completo')));
+}
+/* ── ¿A dónde se va tu dinero? Pagos fijos, gastos anotados, deudas, ahorro y lo que salió sin anotar ── */
+const WM_IC = {
+  ahorro: { fg: '#0E9F6E', bg: 'rgba(16,185,129,.14)', p: '<path d="M4 9.5h16v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5zM3 6.5h18v3H3zM12 6.5v14.5"/>' },
+  deudas: { fg: '#7C4DEB', bg: 'rgba(139,92,246,.14)', p: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18"/>' },
+  sin: { fg: '#6B7280', bg: 'rgba(107,114,128,.16)', p: '<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.5a2.3 2.3 0 1 1 3.3 2.1c-.7.4-1.1.9-1.1 1.7M12 16.5h.01"/>' },
+  sobra: { fg: '#0E9F6E', bg: 'rgba(16,185,129,.14)', p: '<path d="M5 12.5 10 17l9-10"/>' }
+};
+// Gasto que salió de tu cuenta sin anotarse: lo que Budgy calculaba menos lo que dijiste que tienes al corregir tu saldo
+function untrackedEntry(data, debit, cash, already) {
+  const dp = calcDP(data);
+  if (!dp.hasSaldo) return null;
+  const diff = Math.round(dp.currentDebit + dp.currentEfectivo - (+debit || 0) - (+cash || 0) - (already || 0));
+  return Math.abs(diff) >= 1 ? { date: todayISO(), amount: diff, ts: Date.now() } : null;
+}
+function whereMoney(data, mode) {
+  const rows = {};
+  const add = (k, n, v, c, extra, item) => {
+    if (!(v > 0)) return;
+    const r = rows[k] || (rows[k] = { k, n, v: 0, c, lim: 0, items: 0, det: {} });
+    r.v += v; r.items++; Object.assign(r, extra || {});
+    const name = String(item || n).trim() || n, key = name.toLowerCase();
+    const it = r.det[key] || (r.det[key] = { n: name.charAt(0).toUpperCase() + name.slice(1), v: 0, veces: 0 });
+    it.v += v; it.veces++;
+  };
+  const fixedOf = x => x.saving ? ['ahorro', 'Ahorro (seguros)', WM_IC.ahorro] : ['f' + (+x.catId || 6), (CATS.find(c => c.id === +x.catId) || { n: 'Otros pagos' }).n, quickCat(FIXED_CAT_IC[+x.catId] || 'v6')];
+  const qc = k => quickCat(k) ? ['q' + k, quickCat(k).n, quickCat(k)] : ['qnone', 'Sin categoría', quickCat('v6')];
+  if (mode === 'mes') {
+    const mk = todayISO().slice(0, 7);
+    (data.exps || []).filter(x => (data.paidExps || {})[`${x.id}_${mk}`]).forEach(x => { const [k, n, c] = fixedOf(x); add(k, n, +x.amount || 0, c, null, x.name); });
+    spendTx(data).filter(t => t.date && t.date.startsWith(mk) && !t.fixedRef).forEach(t => { const [k, n, c] = qc(t.cat); add(k, n, +t.amount || 0, c, { lim: quickCat(t.cat) ? catLimit(data, t.cat) : 0 }, t.desc); });
+    (data.debts || []).filter(d => d.type !== 'tarjeta').forEach(d => (d.monthlyPayments || []).filter(p => +p.amount > 0 && String(p.paidAt || '').startsWith(mk)).forEach(p => add('deudas', 'Pagos de deudas', +p.amount, WM_IC.deudas, null, d.name)));
+    (data.untracked || []).filter(u => String(u.date).startsWith(mk)).forEach(u => add('sin', 'Salió sin anotar', +u.amount, WM_IC.sin, null, `Al corregir tu saldo el ${fmtDate(u.date)}`));
+    const list = Object.values(rows).sort((a, b) => b.v - a.v);
+    return { list, total: list.reduce((s, r) => s + r.v, 0), base: list.reduce((s, r) => s + r.v, 0) };
+  }
+  // Un mes normal: tus pagos fijos, tus deudas y tu ritmo real de gasto por categoría (o tus límites)
+  const m = monthlyModel(data);
+  (data.exps || []).forEach(x => { const [k, n, c] = fixedOf(x); add(k, n, +x.amount || 0, c, null, x.name); });
+  (data.debts || []).forEach(d => { const v = isCardMsi(d) || isSettled(d) ? 0 : d.type === 'plan' ? (getPlanInfo(d).remaining > 0 ? +d.paymentAmount || 0 : 0) : isDeadlineDebt(d) || d.type === 'informal' && d.informalMode !== 'fixed' ? 0 : debtMonthPay(d); add('deudas', 'Tarjetas y deudas', v, WM_IC.deudas, null, d.name); });
+  const today = todayISO(), since = shiftDay(today, -60);
+  const fixedNames = (data.exps || []).map(x => String(x.name || '').toLowerCase().trim()).filter(n => n.length >= 3);
+  const tx = spendTx(data).filter(t => t.date && t.date > since && t.date <= today && !t.fixedRef && !fixedNames.some(n => String(t.desc || '').toLowerCase().includes(n)));
+  if (m.source === 'real' || m.source === 'short') {
+    const first = tx.reduce((a, t) => t.date < a ? t.date : a, today), days = Math.max(1, daysBetween(first, today) + 1);
+    tx.forEach(t => { const [k, n, c] = qc(t.cat); add(k, n, (+t.amount || 0) / days * DAYS_MONTH, c, null, t.desc); });
+  } else (data.varExps || []).forEach(v => { const [k, n, c] = qc(v.catId); add(k, n, +v.amount || 0, c); });
+  const list = Object.values(rows).sort((a, b) => b.v - a.v), total = list.reduce((s, r) => s + r.v, 0);
+  if (m.income > total) list.push({ k: 'sobra', n: 'Te sobra', v: m.income - total, c: WM_IC.sobra, items: 0, lim: 0, det: {} });
+  return { list, total, base: Math.max(m.income, total), income: m.income, source: m.source };
+}
+function WhereMoney(_p) {
+  const data = _p.data;
+  const [mode, setMode] = useState('mes');
+  const [open, setOpen] = useState(null);
+  const w = whereMoney(data, mode);
+  // En lo que más gastas: los conceptos más grandes, de cualquier categoría
+  const top = w.list.filter(r => r.k !== 'sobra' && r.k !== 'sin').flatMap(r => Object.values(r.det).map(it => ({ ...it, cat: r.n }))).sort((a, b) => b.v - a.v).slice(0, 5);
+  const mesName = new Date().toLocaleDateString('es-MX', { month: 'long' });
+  const anotados = w.list.filter(r => r.k[0] === 'q').reduce((s, r) => s + r.v, 0);
+  return e('section', { 'data-tour': 'categorias' },
+    e('div', { className: 'b-sh' }, e('h2', null, '¿A dónde se va tu dinero?')),
+    e('div', { className: 'b-seg', role: 'group', 'aria-label': 'Periodo' }, [['mes', `En ${mesName}`], ['normal', 'Un mes normal']].map(o => e('button', { key: o[0], className: mode === o[0] ? 'on' : '', onClick: () => setMode(o[0]) }, o[1]))),
+    !w.list.length ? e('p', { className: 'b-note' }, mode === 'mes' ? 'Todavía no hay nada este mes. Aquí verás tus pagos fijos marcados como pagados, tus gastos anotados por categoría y lo que salió sin anotar.' : 'Agrega tus pagos fijos y anota tus gastos (o ponles límite) para ver cómo se reparte un mes normal.') :
+    e(React.Fragment, null,
+      e('p', { className: 'b-note', style: { marginTop: 8 } }, mode === 'mes' ? `Han salido ${fmt(w.total)} en ${mesName}.` : `Te entran ${fmt(w.income)} al mes. Así se reparten:`),
+      w.list.map(r => {
+        const pct = Math.round(r.v / Math.max(1, w.base) * 100), ratio = r.lim ? r.v / r.lim : 0;
+        const det = Object.values(r.det || {}).sort((a, b) => b.v - a.v), canOpen = det.length > 1 || det.length === 1 && det[0].n !== r.n;
+        return e('div', { key: r.k, className: 'b-bar-row' + (canOpen ? ' b-wm-open' : ''), role: canOpen ? 'button' : undefined, tabIndex: canOpen ? 0 : undefined, 'aria-expanded': canOpen ? open === r.k : undefined, onClick: canOpen ? () => setOpen(open === r.k ? null : r.k) : undefined },
+          e('span', { className: 'b-bar-k' }, e(CatIcon, { c: r.c }), r.n, canOpen && e('span', { className: 'b-wm-chev', 'aria-hidden': 'true' }, open === r.k ? '▾' : '▸')),
+          e('span', { className: 'b-bar-v b-num' + (r.k === 'sobra' ? ' b-ok' : '') }, fmt(r.v), r.lim > 0 ? e('span', { className: 'b-bar-lim' }, ' de ', fmt(r.lim)) : e('span', { className: 'b-bar-lim' }, ` · ${pct < 1 ? '<1' : pct}%`)),
+          e('span', { className: 'b-track sm' }, e('i', { style: { width: Math.min(100, r.lim ? ratio * 100 : pct) + '%', background: r.k === 'sobra' ? 'var(--emerald)' : r.k === 'sin' ? 'var(--muted)' : ratio > 1 ? 'var(--danger)' : ratio >= 0.8 ? 'var(--mango)' : 'var(--sky)' } })),
+          open === r.k && e('div', { className: 'b-wm-det' }, det.slice(0, 8).map((it, i) => e('div', { key: i, className: 'b-kv' }, e('span', null, it.n, mode === 'mes' && it.veces > 1 ? e('small', { className: 'b-kv-sub' }, `${it.veces} veces`) : null), e('span', { className: 'b-num' }, fmt(it.v)))),
+            det.length > 8 && e('p', { className: 'b-note', style: { margin: '4px 0 0' } }, `y ${det.length - 8} más`)));
+      }),
+      top.length > 1 && e('div', { className: 'b-wm-top' }, e('div', { className: 'b-d', style: { fontWeight: 700, marginBottom: 6 } }, 'En lo que más gastas'),
+        top.map((it, i) => e('div', { key: i, className: 'b-kv' }, e('span', null, `${i + 1}. ${it.n}`, e('small', { className: 'b-kv-sub' }, it.cat + (mode === 'mes' && it.veces > 1 ? ` · ${it.veces} veces` : ''))), e('span', { className: 'b-num' }, fmt(it.v))))),
+      e('p', { className: 'b-note' }, 'Toca una categoría para ver en qué exactamente.'),
+      mode === 'mes' && w.list.some(r => r.k === 'sin') && e('p', { className: 'b-note' }, '«Salió sin anotar» es lo que faltaba cuando corregiste tu saldo con el de tu banco: dinero que gastaste sin anotarlo. Entre más anotes, más chico y más claro.'),
+      mode === 'mes' && !anotados && e('p', { className: 'b-note' }, 'Para ver comida, súper, gasolina o salidas, anota tus gastos con + Anotar. Con un toque por gasto basta.'),
+      mode === 'mes' && e('p', { className: 'b-note' }, 'Los pagos a tus tarjetas no se cuentan aquí: lo que compraste con ellas ya está en su categoría.'),
+      mode === 'normal' && e('p', { className: 'b-note' }, w.source === 'real' ? 'El día a día sale de lo que de verdad anotaste en los últimos 60 días.' : w.source === 'limits' ? 'El día a día sale de tus límites por categoría.' : 'Anota tus gastos unos días para ver tu día a día por categoría.')));
 }
 /* ════ MOTOR FINANCIERO ════
    Una sola forma de proyectar: quincena por quincena, con tu dinero libre de hoy,
@@ -6973,9 +7030,8 @@ function jarvisBudget(data) {
   const dp = calcDP(data), m = monthlyModel(data);
   const spend = spendTx(data).filter(t => t.date && t.date <= today);
   const month = spend.filter(t => t.date.startsWith(mk));
-  const byCat = {};
-  month.forEach(t => { const k = quickCat(t.cat) ? t.cat : ''; byCat[k] = (byCat[k] || 0) + (+t.amount || 0); });
-  const cats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]).map(k => ({ n: k ? quickCat(k).n : 'Sin categoría', gasto: n(byCat[k]), limite: k ? n(catLimit(data, k)) : 0 }));
+  const wm = whereMoney(data, 'mes');
+  const cats = wm.list.map(r => ({ n: r.n, gasto: n(r.v), limite: n(r.lim) }));
   const top = cats.slice(0, 7), rest = cats.slice(7).reduce((s, c) => s + c.gasto, 0);
   if (rest > 0) top.push({ n: 'Lo demás', gasto: rest, limite: 0 });
   const dates = spend.map(t => t.date).sort();
@@ -6986,7 +7042,7 @@ function jarvisBudget(data) {
     ultimo_movimiento: dates[dates.length - 1] || '', movimientos_mes: month.length,
     entra: n(m.income), fijos: n(m.fixed), ahorro: n(m.savings), deudas_mes: n(m.debts), dia_a_dia: n(m.variable), dia_a_dia_fuente: m.source, sobra: n(m.surplus),
     con_saldo: !!dp.hasSaldo, cuentas: dp.hasSaldo ? n(dp.currentDebit + dp.currentEfectivo) : 0, libre: n(dp.available),
-    gasto_mes: n(month.reduce((s, t) => s + (+t.amount || 0), 0)), categorias: top,
+    gasto_mes: n(wm.total), categorias: top,
     deuda_total: n(getTotalDebt(data)), inversiones: sum(inv.filter(i => i.kind !== 'variable')), inversiones_variables: sum(inv.filter(i => i.kind === 'variable')),
     emergencia: n(emerSavedOf(data)), emergencia_meta: n(data.emerGoal),
     // Para planear compras: lo ya comprometido, lo acumulado en seguros de ahorro y cómo vienen tus próximas quincenas
@@ -8128,7 +8184,8 @@ function MainApp(_ref22) {
     dp: dp,
     onClose: () => setBalOpen(false),
     onSave: (deb, cash) => {
-      update(rebaseBalances(data, deb, cash));
+      const u = untrackedEntry(data, deb, cash);
+      update({ ...rebaseBalances(data, deb, cash), untracked: u ? [...(data.untracked || []), u].slice(-120) : data.untracked || [] });
       setBalOpen(false);
       setToast({
         text: 'Listo: Budgy cuenta desde tu saldo de hoy'

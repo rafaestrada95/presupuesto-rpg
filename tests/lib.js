@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const V = path.join(__dirname, 'vend');
 const APP = 'file://' + path.resolve(__dirname, '..', 'index.html');
-const DEF_PREFS = { game: false, installDismissed: true, freshDismissed: true, tourSeen: true, newsSeen: ['credito-1', 'tarjeta-comprometido-1', 'ahorro-1'], lastBackup: Date.now() };
+const DEF_PREFS = { game: false, installDismissed: true, freshDismissed: true, tourSeen: true, newsSeen: ['credito-1', 'tarjeta-comprometido-1', 'ahorro-1', 'adonde-1'], lastBackup: Date.now() };
 let fails = 0;
 const ok = (k, a, b) => { const good = a === b; if (!good) fails++; console.log((good ? 'OK  ' : 'FAIL'), k, a, 'esperado', b); };
 async function run(fn) {
