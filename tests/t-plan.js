@@ -33,5 +33,5 @@ run(async ({ p, ok, load }) => {
   // Inicio ya no dice "fondo completo" cuando no hay meta
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); delete d.emerGoal; localStorage.setItem('mipres-data-v6', JSON.stringify(d)); });
   await p.reload(); await p.waitForTimeout(300); for (const k of '1234') await p.click('#b' + k); await p.waitForTimeout(900);
-  ok('sin meta no dice "completo"', /Fondo de emergencia completo y/.test(await p.textContent('body')), false);
+  ok('sin meta no dice "completo"', /Fondo de emergencia completo y/.test(await p.innerText('body')), false);
 });
