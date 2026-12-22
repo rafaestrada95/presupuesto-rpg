@@ -3654,6 +3654,8 @@ function homeNudges(data) {
   // Ya cerró el corte y sus pagos son estimados: confirma con tu estado de cuenta
   const conf = cards.find(c => c.payEst && +c.cutDay > 0 && c.payEstCut && getCardInfo(c, []).lastCutISO > c.payEstCut);
   if (conf) out.push({ k: 'confirma', t: `Ya cerró el corte de tu ${conf.name}`, d: 'Tu banco ya debe mostrar el pago mínimo y el pago para no generar intereses. Ponlos para cambiar el estimado por el real.', b: 'Poner montos' });
+  const gq = goalsThisQuincena(data);
+  if (gq.length) { const tot = gq.reduce((s, x) => s + x.amt, 0); out.unshift({ k: 'metas', t: `Aparta ${fmt(tot)} para tus metas`, d: gq.map(x => `${x.a.name} ${fmt(x.amt)}`).join(' · ') + '. Toca y queda separado de tu dinero libre.', b: 'Apartar ahora' }); }
   const mk = today.slice(0, 7), prevMk = shiftDay(mk + '-01', -1).slice(0, 7);
   if (cards.length && !(data.statements || []).some(st => st.month >= prevMk))
     out.push({ k: 'estado', t: '¿Ya cargaste tu estado de cuenta?', d: 'Si no anotas cada compra con tarjeta, carga el total del mes por categoría en un paso. Es lo que más ayuda a que tus números cuadren.', b: 'Cargar' });
@@ -3925,7 +3927,7 @@ function HomeScreen(_p) {
   }, 'Ahora no')))), homeNudges(data).filter(n => !(_p.prefs.nudgeOff || {})[n.k + todayISO().slice(0, 7)]).slice(0, 2).map(n => h('div', {
     key: n.k, className: 'b-nudge', 'data-nudge': n.k
   }, h('b', null, n.t), h('p', null, n.d), h('div', { className: 'b-notice-btns' },
-    h('button', { className: 'b-secondary', onClick: () => n.k === 'saldo' ? _p.onFixBalance() : n.k === 'estado' ? _p.onStatement() : (_p.onTab('metas'), setTimeout(() => { const el = document.querySelector('[data-tour="deudas"]'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 250)) }, n.b),
+    h('button', { className: 'b-secondary', onClick: () => n.k === 'saldo' ? _p.onFixBalance() : n.k === 'estado' ? _p.onStatement() : n.k === 'metas' ? (() => { const gq = goalsThisQuincena(data), d = todayISO(); _p.onUpdate({ apartados: (data.apartados || []).map(a => { const g = gq.find(x => x.a.id === a.id); return g ? { ...a, saved: (+a.saved || 0) + g.amt, moves: [...(a.moves || []), { date: d, amount: g.amt }] } : a; }) }); })() : (_p.onTab('metas'), setTimeout(() => { const el = document.querySelector('[data-tour="deudas"]'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 250)) }, n.b),
     h('button', { className: 'b-textbtn', onClick: () => _p.setPrefs({ nudgeOff: { ...(_p.prefs.nudgeOff || {}), [n.k + todayISO().slice(0, 7)]: true } }) }, 'Este mes no')))), h('button', {
     className: 'b-primary',
     onClick: _p.onAdd
@@ -4168,6 +4170,7 @@ function planDelMes(data, ym) {
     { k: 'dia', n: 'Día a día', sub: m.source === 'real' ? 'Comida, gasolina, salidas: a tu ritmo real' : 'Comida, gasolina, salidas: estimado', v: m.variable - m.untracked, c: 'var(--sky)', det: det(r => r.k[0] === 'q') },
     { k: 'sin', n: 'Salió sin anotar', sub: 'Según tus revisiones de saldo', v: m.untracked, c: 'var(--coral)', det: [] },
     { k: 'ahorro', n: 'Ahorro programado', sub: 'Tus seguros de ahorro', v: m.savings, c: 'var(--teal)', det: (data.exps || []).filter(x => x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
+    (() => { const g = goalsForMonth(data, ym); return { k: 'metas', n: 'Metas de ahorro', sub: g.length ? `Lo que apartas para ${g.map(x => x.a.name).join(', ')}` : 'Viajes, coche y lo que quieras juntar', v: g.reduce((s, x) => s + x.amt, 0), c: 'var(--mango)', det: g.map(x => ({ n: x.a.name, v: x.amt })) }; })(),
     { k: 'antojos', ants, n: 'Antojos', sub: ants.length ? `${ants.length} ${ants.length === 1 ? 'compra planeada' : 'compras planeadas'} este mes` : 'Nada planeado este mes', v: antojos, c: 'var(--pink)', det: ants.map(a => ({ n: antojoName(a) + (a.comprado ? ' (comprado)' : ''), v: a.comprado ? +a.comprado.precio || 0 : antojoPrice(a) })) }
   ];
   const usado = rows.reduce((s, r) => s + r.v, 0), libre = m.income - usado;
@@ -6501,6 +6504,28 @@ function limitsNear(data) {
 }
 
 /* ── Apartados: dinero separado para una meta; deja de contar como libre ── */
+// Calendario de cada meta: cuánto toca apartar en cada quincena, desde la actual hasta llegar (o hasta su fecha)
+function goalSchedule(a, upto) {
+  const p = apartadoPlan(a);
+  if (!p || p.done || p.late || !(p.perQ > 0)) return [];
+  const t = todayISO(), mk = t.slice(0, 7), out = [];
+  let key = +t.slice(8, 10) <= 15 ? mk + '-01' : mk + '-16';
+  const curQ = key, didNow = (a.moves || []).some(m => m.amount > 0 && m.date >= curQ && m.date <= t);
+  let left = +a.goal > 0 ? +a.goal - (+a.saved || 0) : Infinity;
+  for (let i = 0; i < 48 && left > 0 && key <= upto; i++) {
+    if (a.when && key > a.when) break;
+    if (!(key === curQ && didNow)) { const amt = Math.min(left, p.perQ); out.push({ key, amt }); left -= amt; }
+    key = key.endsWith('-01') ? key.slice(0, 8) + '16' : (() => { const d = new Date(+key.slice(0, 4), +key.slice(5, 7), 1); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-01`; })();
+  }
+  return out;
+}
+function goalsForMonth(data, ym) {
+  return (data.apartados || []).map(a => ({ a, amt: goalSchedule(a, ym + '-31').filter(x => x.key.startsWith(ym)).reduce((s, x) => s + x.amt, 0) })).filter(x => x.amt > 0);
+}
+function goalsThisQuincena(data) {
+  const t = todayISO(), k = +t.slice(8, 10) <= 15 ? t.slice(0, 7) + '-01' : t.slice(0, 7) + '-16';
+  return (data.apartados || []).map(a => ({ a, amt: Math.round((goalSchedule(a, k)[0] || {}).amt || 0) })).filter(x => x.amt > 0);
+}
 function apartadosTotal(data) {
   return (data.apartados || []).reduce((s, a) => s + Math.max(0, +a.saved || 0), 0);
 }
@@ -6514,9 +6539,13 @@ function apartadosThisQuincena(data, now) {
 // Cuánto apartar por quincena para llegar a la meta en la fecha
 function apartadoPlan(a) {
   const goal = +a.goal || 0, saved = +a.saved || 0;
-  if (!goal) return null;
+  if (!goal) return +a.perQ > 0 ? { perQ: +a.perQ, text: `Apartas ${fmt(+a.perQ)} cada quincena.` } : null;
   const left = goal - saved;
   if (left <= 0) return { perQ: 0, done: true, text: '¡Ya juntaste todo! Listo para cuando lo necesites.' };
+  if (+a.perQ > 0 && !a.when) {
+    const q = Math.ceil(left / +a.perQ), d = shiftDay(todayISO(), Math.round(q * 15.2));
+    return { perQ: +a.perQ, text: `Apartando ${fmt(+a.perQ)} cada quincena llegas a ${fmt(goal)} en ${q} ${q === 1 ? 'quincena' : 'quincenas'} (${fmtDate(d)}).` };
+  }
   if (!a.when) return null;
   const days = daysBetween(todayISO(), a.when);
   if (days <= 0) return { perQ: left, late: true, text: `Ya llegó la fecha y te faltan ${fmt(left)}.` };
@@ -6526,33 +6555,35 @@ function apartadoPlan(a) {
 function ApartadoSheet(_p) {
   const a = _p.apartado;
   const [mode, setMode] = useState(a ? 'add' : 'new');
-  const [f, setF] = useState({ name: a ? a.name : '', goal: a ? a.goal || '' : '', amount: '', when: a ? a.when || '' : '' });
+  const [f, setF] = useState({ name: a ? a.name : '', goal: a ? a.goal || '' : '', amount: '', when: a ? a.when || '' : '', perQ: a ? a.perQ || '' : '' });
   const n = +f.amount || 0;
-  const TEMPLATES = ['Predial', 'Tenencia', 'Seguro del auto', 'Navidad y regalos', 'Vacaciones', 'Inscripción escolar'];
-  const plan = apartadoPlan({ goal: +f.goal || 0, saved: (a ? +a.saved || 0 : 0) + (mode === 'new' ? n : 0), when: f.when });
+  const TEMPLATES = ['Viaje', 'Coche', 'Enganche de casa', 'Boda', 'Navidad y regalos', 'Predial', 'Tenencia', 'Seguro del auto', 'Inscripción escolar'];
+  const plan = apartadoPlan({ goal: +f.goal || 0, saved: (a ? +a.saved || 0 : 0) + (mode === 'new' ? n : 0), when: f.when, perQ: f.when ? 0 : +f.perQ || 0 });
   const move = sign => {
     const amt = sign * n;
     const saved = Math.max(0, (+a.saved || 0) + amt);
     _p.onSave({ ...a, saved, moves: [...(a.moves || []), { date: todayISO(), amount: saved - (+a.saved || 0) }] });
   };
-  return e(Sheet, { title: a ? a.name : 'Nuevo apartado', label: 'Apartado', onClose: _p.onClose },
+  return e(Sheet, { title: a ? a.name : 'Nueva meta de ahorro', label: 'Meta de ahorro', onClose: _p.onClose },
     mode === 'new' ? e(React.Fragment, null,
-      e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Separa dinero para algo que viene: vacaciones, regalos, el predial, la tenencia. Lo que apartes ya no cuenta como libre para gastar.'),
+      e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Junta dinero poco a poco para algo: un viaje, el coche, el predial. Lo que apartes ya no cuenta como libre para gastar.'),
       e('div', { className: 'b-chips' }, TEMPLATES.map(t => e('button', { key: t, className: 'b-chip' + (f.name === t ? ' on' : ''), onClick: () => setF({ ...f, name: t }) }, t))),
-      e(Field, { label: '¿Para qué es?', text: true, value: f.name, ph: 'Ej. Vacaciones de diciembre', onChange: v => setF({ ...f, name: v }) }),
-      e(Field, { label: '¿Para cuándo lo necesitas? (opcional)', type: 'date', value: f.when, onChange: v => setF({ ...f, when: v }) }),
-      e(Field, { label: '¿Cuánto necesitas? (opcional)', value: f.goal, ph: '$0', onChange: v => setF({ ...f, goal: v }) }),
-      e(Field, { label: '¿Cuánto apartas hoy? (opcional)', value: f.amount, ph: '$0', onChange: v => setF({ ...f, amount: v }) }),
+      e(Field, { label: '1. ¿Para qué es?', text: true, value: f.name, ph: 'Ej. Viaje a Japón', onChange: v => setF({ ...f, name: v }) }),
+      e(Field, { label: '2. ¿Cuánto necesitas?', value: f.goal, ph: '$0', onChange: v => setF({ ...f, goal: v }) }),
+      e(Field, { label: '3. ¿Para cuándo? (o deja vacío y di cuánto apartas)', type: 'date', value: f.when, onChange: v => setF({ ...f, when: v }) }),
+      !f.when && e(Field, { label: '¿Cuánto puedes apartar cada quincena?', value: f.perQ, ph: '$0', onChange: v => setF({ ...f, perQ: v }) }),
+      e(Field, { label: '¿Ya tienes algo juntado? (opcional)', value: f.amount, ph: '$0', onChange: v => setF({ ...f, amount: v }) }),
       plan && e('p', { className: 'b-note good' }, plan.text),
-      e('button', { className: 'b-primary', disabled: !f.name.trim(), onClick: () => _p.onSave({ id: 'a' + uid(), name: f.name.trim(), goal: +f.goal || 0, saved: n, when: f.when || '', moves: n ? [{ date: todayISO(), amount: n }] : [], createdAt: todayISO() }) }, 'Crear apartado')) :
+      e('button', { className: 'b-primary', disabled: !f.name.trim(), onClick: () => _p.onSave({ id: 'a' + uid(), name: f.name.trim(), goal: +f.goal || 0, saved: n, when: f.when || '', perQ: f.when ? 0 : +f.perQ || 0, moves: n ? [{ date: todayISO(), amount: n }] : [], createdAt: todayISO() }) }, 'Crear apartado')) :
       e(React.Fragment, null,
         e('div', { className: 'b-seg', role: 'group' }, [['add', 'Apartar más'], ['out', 'Sacar dinero'], ['edit', 'Editar']].map(o => e('button', { key: o[0], className: mode === o[0] ? 'on' : '', onClick: () => setMode(o[0]) }, o[1]))),
         mode === 'edit' ? e(React.Fragment, null,
           e(Field, { label: 'Nombre', text: true, value: f.name, onChange: v => setF({ ...f, name: v }) }),
           e(Field, { label: 'Meta', value: f.goal, ph: '$0', onChange: v => setF({ ...f, goal: v }) }),
           e(Field, { label: '¿Para cuándo?', type: 'date', value: f.when, onChange: v => setF({ ...f, when: v }) }),
-          e('button', { className: 'b-primary', disabled: !f.name.trim(), onClick: () => _p.onSave({ ...a, name: f.name.trim(), goal: +f.goal || 0, when: f.when || '' }) }, 'Guardar'),
-          e('div', { style: { marginTop: 12 } }, e(ConfirmDelete, { label: 'Borrar este apartado', question: `El dinero (${fmt(a.saved)}) vuelve a contar como libre.`, onYes: _p.onDelete }))) :
+          !f.when && e(Field, { label: '¿Cuánto apartas cada quincena?', value: f.perQ, ph: '$0', onChange: v => setF({ ...f, perQ: v }) }),
+          e('button', { className: 'b-primary', disabled: !f.name.trim(), onClick: () => _p.onSave({ ...a, name: f.name.trim(), goal: +f.goal || 0, when: f.when || '', perQ: f.when ? 0 : +f.perQ || 0 }) }, 'Guardar'),
+          e('div', { style: { marginTop: 12 } }, e(ConfirmDelete, { label: 'Borrar esta meta', question: `El dinero (${fmt(a.saved)}) vuelve a contar como libre.`, onYes: _p.onDelete }))) :
           e(React.Fragment, null,
             e('p', { className: 'b-note', style: { marginTop: 0 } }, mode === 'add' ? `Llevas ${fmt(a.saved)}${a.goal ? ` de ${fmt(a.goal)}` : ''}. Lo que apartes se resta de tu dinero libre.` : `Tienes ${fmt(a.saved)} apartados. Lo que saques vuelve a tu dinero libre; si lo gastas, anótalo como siempre.`),
             e(Field, { label: mode === 'add' ? '¿Cuánto apartas?' : '¿Cuánto sacas?', value: f.amount, ph: '$0', onChange: v => setF({ ...f, amount: v }) }),
@@ -6568,7 +6599,8 @@ function ApartadosSection(_p) {
   };
   const cur = open && open !== 'new' ? list.find(x => x.id === open) : null;
   return e('section', { 'data-tour': 'apartados' },
-    e('div', { className: 'b-sh' }, e('h2', null, 'Apartados'), list.length > 0 && e('span', { className: 'b-d' }, fmt(apartadosTotal(data)), ' en total')),
+    e('div', { className: 'b-sh' }, e('h2', null, 'Metas de ahorro'), list.length > 0 && e('span', { className: 'b-d' }, fmt(apartadosTotal(data)), ' juntados')),
+    e('p', { className: 'b-cap', style: { margin: '-4px 0 8px' } }, 'Para juntar poco a poco: un viaje, el coche, el predial. A diferencia de un antojo, aquí vas guardando el dinero cada quincena.'),
     list.length === 0 && e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Separa dinero para lo que sabes que viene: predial, tenencia, seguro del auto, Navidad, vacaciones. Pon la fecha y Budgy te dice cuánto apartar cada quincena para no llegar con prisas.'),
     list.length > 0 && e('div', { className: 'b-rows' }, list.map(a => {
       const pctA = a.goal > 0 ? Math.min(100, Math.round((+a.saved || 0) / a.goal * 100)) : null;
@@ -6579,7 +6611,7 @@ function ApartadosSection(_p) {
           pctA != null && e('span', { className: 'b-track sm', style: { marginTop: 6 } }, e('i', { style: { width: pctA + '%', background: 'var(--emerald)' } }))),
         e('span', { className: 'b-n b-num' }, fmt(a.saved)));
     })),
-    e('button', { className: 'b-primary ghost', onClick: () => setOpen('new') }, 'Crear un apartado'),
+    e('button', { className: 'b-primary ghost', onClick: () => setOpen('new') }, 'Crear una meta de ahorro'),
     open && e(ApartadoSheet, { apartado: cur, onClose: () => setOpen(null), onSave: save, onDelete: () => { _p.onUpdate({ apartados: list.filter(x => x.id !== cur.id) }); setOpen(null); } }));
 }
 
@@ -6798,7 +6830,7 @@ const TOUR_STEPS = [
     empty: d => !(+d.emerGoal > 0), ed: 'Es dinero guardado para imprevistos. Toca «Crear mi meta» y Budgy te dice cuánto juntar.' },
   { k: 'ahorros', tab: 'metas', t: 'Tu ahorro programado', d: 'Tus seguros de ahorro y lo que guardas cada mes: cuánto llevas acumulado. Toca uno para poner lo que dice tu estado de cuenta.',
     ed: 'Si pagas un seguro con ahorro o guardas algo fijo cada mes, márcalo como «Es un ahorro» en tus pagos fijos y aquí verás cuánto llevas.' },
-  { k: 'apartados', tab: 'metas', t: 'Dinero apartado', d: 'Lo que separas para algo que viene, como el predial o unas vacaciones.',
+  { k: 'apartados', tab: 'metas', t: 'Metas de ahorro', d: 'Junta dinero poco a poco para un viaje, el coche o el predial. Budgy te dice cuánto apartar cada quincena y te lo recuerda en Inicio.',
     empty: d => !(d.apartados || []).length, ed: 'Aquí separas dinero para algo que viene, como el predial o unas vacaciones. Budgy te dice cuánto guardar cada quincena.' },
   { k: 'inversiones', tab: 'metas', t: 'Tus inversiones', d: 'Tus CETES, cajitas o pagarés: cuánto llevas ganado y cuándo vencen.',
     empty: d => !(d.investments || []).some(i => i.status !== 'cobrada'), ed: 'Si tienes CETES, cajitas o pagarés, regístralos aquí. Budgy calcula lo que ganas y te avisa cuando vencen.' },
