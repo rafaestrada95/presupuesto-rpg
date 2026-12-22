@@ -910,6 +910,9 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-wm-det .b-kv{padding:4px 0;font-size:.92rem}
 .b-wm-top{margin-top:14px;padding:12px 14px;border-radius:var(--r-c);background:var(--surface)}
 .b-wm-top .b-kv{padding:5px 0}
+
+.b-newcat{margin:10px 0;padding:12px;border-radius:var(--r-c);background:var(--surface)}
+.b-newcat .b-notice-btns{margin-top:8px}
 </style>
 </head>
 <body>
@@ -3199,8 +3202,20 @@ const QUICK_CATS = [{
   p: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
   kw: null
 }];
-const quickCat = id => QUICK_CATS.find(c => c.id === id);
-const guessCat = txt => QUICK_CATS.find(c => c.kw && c.kw.test(txt || ''));
+// Categorías que tú creas (p. ej. "Martha"). Se cargan de tus datos en cada pantalla.
+const CUSTOM_CATS = [];
+const CUSTOM_COLORS = [['#D6336C', 'rgba(214,51,108,.13)'], ['#0B8FCC', 'rgba(56,189,248,.16)'], ['#7C4DEB', 'rgba(139,92,246,.14)'], ['#B98100', 'rgba(251,191,36,.2)'], ['#0E9F6E', 'rgba(16,185,129,.14)']];
+const CUSTOM_IC = '<path d="M12 20.5s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.8a4.3 4.3 0 0 1 7.5 2.7c0 5.4-7.5 10-7.5 10z"/>';
+const escRe = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function syncCustomCats(list) {
+  CUSTOM_CATS.splice(0, CUSTOM_CATS.length, ...(list || []).filter(c => c && c.id && c.n).map((c, i) => {
+    const col = CUSTOM_COLORS[(+c.color || i) % CUSTOM_COLORS.length];
+    return { id: c.id, n: c.n, fg: col[0], bg: col[1], p: CUSTOM_IC, kw: new RegExp('\\b' + escRe(c.n), 'i'), custom: true };
+  }));
+}
+const allQuickCats = () => [...QUICK_CATS, ...CUSTOM_CATS];
+const quickCat = id => QUICK_CATS.find(c => c.id === id) || CUSTOM_CATS.find(c => c.id === id);
+const guessCat = txt => CUSTOM_CATS.find(c => c.kw.test(txt || '')) || QUICK_CATS.find(c => c.kw && c.kw.test(txt || ''));
 
 function Icon(_p) {
   return h('svg', {
@@ -4392,11 +4407,12 @@ function QuickAddSheet(_p) {
   // Con lo que escribiste: la categoría que elegiste, la que se adivina, o "Otro"
   const typedCat = pick || (sug ? sug.id : 'v6');
   const [showAll, setShowAll] = useState(false);
+  const [newCat, setNewCat] = useState(null); // nombre de la categoría que estás creando
   const counts = {};
   [...(data.cashTransactions || []), ...(data.cardTransactions || [])].forEach(t => {
     if (t.cat) counts[t.cat] = (counts[t.cat] || 0) + 1;
   });
-  const cats = QUICK_CATS.slice().sort((a, b) => (a.id === 'v6') - (b.id === 'v6') || (counts[b.id] || 0) - (counts[a.id] || 0));
+  const cats = allQuickCats().sort((a, b) => (a.id === 'v6') - (b.id === 'v6') || (counts[b.id] || 0) - (counts[a.id] || 0));
   const favs = useMemo(() => learnFavorites(data, 4), []);
   const save = (catId, desc, fav) => {
     const n = fav ? fav.amount : parseFloat(amt);
@@ -4616,7 +4632,38 @@ function QuickAddSheet(_p) {
   }, h('span', {
     className: 'b-cat-ic big',
     'aria-hidden': 'true'
-  }, showAll ? '−' : '+'), showAll ? 'Menos' : 'Más')), heard ? h('button', {
+  }, showAll ? '−' : '+'), showAll ? 'Menos' : 'Más'), showAll && !heard && h('button', {
+    key: 'new',
+    className: 'b-cat b-cat-more',
+    onClick: () => setNewCat('')
+  }, h('span', {
+    className: 'b-cat-ic big',
+    'aria-hidden': 'true'
+  }, '✎'), 'Nueva')), newCat !== null && h('div', {
+    className: 'b-newcat'
+  }, h('input', {
+    className: 'b-what',
+    autoFocus: true,
+    maxLength: 20,
+    value: newCat,
+    placeholder: 'Nombre. Ej. Martha, Bebé, Mascota',
+    'aria-label': 'Nombre de la nueva categoría',
+    onChange: ev => setNewCat(ev.target.value)
+  }), h('div', {
+    className: 'b-notice-btns'
+  }, h('button', {
+    className: 'b-secondary',
+    onClick: () => setNewCat(null)
+  }, 'Cancelar'), h('button', {
+    className: 'b-primary sm',
+    disabled: !newCat.trim(),
+    onClick: () => {
+      const id = _p.onAddCat(newCat.trim());
+      setNewCat(null);
+      setShowAll(false);
+      if (+amt > 0) save(id);else setPick(id);
+    }
+  }, +amt > 0 ? `Crear y guardar ${fmt(+amt)}` : 'Crear'))), heard ? h('button', {
     className: 'b-primary',
     onClick: () => save(voice.cat, voice.desc)
   }, `Guardar ${fmt(+amt)} en ${quickCat(voice.cat).n}`) : h(React.Fragment, null, h('div', {
@@ -5097,7 +5144,7 @@ function TxSheet(_p) {
   return e(Sheet, { title: 'Editar gasto', label: 'Editar gasto', onClose: _p.onClose },
     e(Field, { label: 'Monto', value: f.amount, onChange: v => setF({ ...f, amount: v }) }),
     e(Field, { label: '¿En qué fue?', text: true, value: f.desc, onChange: v => setF({ ...f, desc: v }) }),
-    e('div', { className: 'b-field' }, 'Categoría', e('div', { className: 'b-cats' }, QUICK_CATS.map(c => e('button', {
+    e('div', { className: 'b-field' }, 'Categoría', e('div', { className: 'b-cats' }, allQuickCats().map(c => e('button', {
       key: c.id, className: 'b-cat' + (f.cat === c.id ? ' sel' : ''), onClick: () => setF({ ...f, cat: c.id })
     }, e(CatIcon, { c }), c.n)))),
     t.photo && e('img', { src: t.photo, alt: 'Foto del ticket', className: 'b-ticket' }),
@@ -5395,7 +5442,7 @@ function VariableEstimates(_p) {
   const total = (data.varExps || []).reduce((s, x) => s + (+x.amount || 0), 0);
   return e(React.Fragment, null,
     e('p', { className: 'b-note', style: { marginTop: 0 } }, '¿Cuánto quieres gastar como máximo al mes en cada cosa? Budgy lo toma en cuenta en tu quincena y te avisa cuando te acerques.'),
-    e('div', { className: 'b-rows' }, [...QUICK_CATS, ...(data.varExps || []).filter(x => !quickCat(x.catId)).map(x => ({ id: x.catId, n: x.n || (VAR_CATS.find(c => c.id === x.catId) || {}).n || 'Otro', legacy: true }))].map(c => {
+    e('div', { className: 'b-rows' }, [...allQuickCats(), ...(data.varExps || []).filter(x => !quickCat(x.catId)).map(x => ({ id: x.catId, n: x.n || (VAR_CATS.find(c => c.id === x.catId) || {}).n || 'Otro', legacy: true }))].map(c => {
       const cur = (data.varExps || []).find(x => x.catId === c.id);
       const spent = catSpentMonth(data, c.id);
       const r = cur && +cur.amount ? spent / cur.amount : 0;
@@ -5504,7 +5551,7 @@ function AdvancedLogger(_p) {
       e(Field, { label: 'Monto', value: f.amount, ph: '$0', onChange: v => setF({ ...f, amount: v }) }),
       e(Field, { label: 'Fecha', type: 'date', value: f.date, onChange: v => setF({ ...f, date: v || today }) })),
     e(Field, { label: '¿En qué fue?', text: true, value: f.desc, ph: 'Ej. Comida con la familia', onChange: v => setF({ ...f, desc: v }) }),
-    e('div', { className: 'b-field' }, 'Categoría', e('div', { className: 'b-chips' }, QUICK_CATS.map(c => e('button', { key: c.id, className: 'b-chip' + (f.cat === c.id ? ' on' : ''), onClick: () => setF({ ...f, cat: f.cat === c.id ? '' : c.id }) }, c.n)))),
+    e('div', { className: 'b-field' }, 'Categoría', e('div', { className: 'b-chips' }, allQuickCats().map(c => e('button', { key: c.id, className: 'b-chip' + (f.cat === c.id ? ' on' : ''), onClick: () => setF({ ...f, cat: f.cat === c.id ? '' : c.id }) }, c.n)))),
     e('div', { className: 'b-field' }, '¿Cómo pagaste?', e('div', { className: 'b-seg' }, [['cash', 'Efectivo'], ['debit', 'Débito'], ['card', 'Tarjeta']].filter(m => m[0] !== 'card' || cards.length).map(m => e('button', { key: m[0], className: f.method === m[0] ? 'on' : '', onClick: () => setF({ ...f, method: m[0] }) }, m[1])))),
     f.method === 'card' && cards.length > 1 && e('div', { className: 'b-chips' }, cards.map(c => e('button', { key: c.id, className: 'b-chip' + (f.cardId === c.id ? ' on' : ''), onClick: () => setF({ ...f, cardId: c.id }) }, c.name))),
     e('label', { className: 'b-photo' }, f.photo ? e('img', { src: f.photo, alt: 'Foto del ticket' }) : '📷 Agregar foto del ticket (opcional)', e('input', { type: 'file', accept: 'image/*', onChange: onPhoto, hidden: true })),
@@ -7242,6 +7289,7 @@ function MainApp(_ref22) {
     _useState64 = _slicedToArray(_useState63, 2),
     data = _useState64[0],
     setData = _useState64[1];
+  syncCustomCats(data.customCats);
   const update = useCallback(patch => setData(prev => {
     const next = {
       ...prev,
@@ -8147,6 +8195,16 @@ function MainApp(_ref22) {
     },
     onAddCash: actions.addCash,
     onAddCard: actions.addCard,
+    onAddCat: name => {
+      // Si ya existe con ese nombre, se usa la misma
+      const prev = allQuickCats().find(c => c.n.toLowerCase() === name.toLowerCase());
+      if (prev) return prev.id;
+      const id = 'u' + uid();
+      const list = [...(data.customCats || []), { id, n: name.charAt(0).toUpperCase() + name.slice(1), color: (data.customCats || []).length }];
+      syncCustomCats(list);
+      update({ customCats: list });
+      return id;
+    },
     onAddIncome: inc => {
       const id = uid();
       update({
