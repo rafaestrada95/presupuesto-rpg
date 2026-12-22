@@ -21,7 +21,7 @@
    conservan para que los componentes existentes tomen la nueva paleta. */
 :root{
   color-scheme:light;
-  --indigo:#4F46E5;--emerald:#10B981;--coral:#FF6B5E;--mango:#FBBF24;--violet:#8B5CF6;--sky:#38BDF8;
+  --indigo:#4F46E5;--emerald:#10B981;--teal:#14B8A6;--pink:#E64980;--coral:#FF6B5E;--mango:#FBBF24;--violet:#8B5CF6;--sky:#38BDF8;
   --bg:#F7F7F5;--surface:#EEEEEA;--card:#FFFFFF;--border:#E4E4DF;
   --accent:#4F46E5;--as:rgba(79,70,229,.10);--am:rgba(79,70,229,.28);--on-accent:#FFFFFF;
   --good:#047857;--gs:rgba(16,185,129,.14);
@@ -973,6 +973,13 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-miniplan-h b{color:var(--text)}
 .b-miniplan-h .b-ok b{color:var(--good)}
 .b-pm-bar.sm{height:10px}
+
+.b-cat:disabled{opacity:1}
+.b-amt-h.b-warn{color:var(--danger);font-weight:600}
+@keyframes bshake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+.b-shake{animation:bshake .35s ease}
+.b-namebtn{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.b-namebtn-ed{font-size:.8rem;font-weight:500;color:var(--primary,#4F46E5)}
 </style>
 </head>
 <body>
@@ -4086,8 +4093,8 @@ function planDelMes(data, ym) {
     { k: 'deudas', n: 'Pagos de deudas', sub: 'Préstamos y planes; lo que pagas de tarjeta ya está en tus gastos', v: m.debts, c: 'var(--violet)', det: det(r => r.k === 'deudas') },
     { k: 'dia', n: 'Día a día', sub: m.source === 'real' ? 'Comida, gasolina, salidas: a tu ritmo real' : 'Comida, gasolina, salidas: estimado', v: m.variable - m.untracked, c: 'var(--sky)', det: det(r => r.k[0] === 'q') },
     { k: 'sin', n: 'Salió sin anotar', sub: 'Según tus revisiones de saldo', v: m.untracked, c: 'var(--coral)', det: [] },
-    { k: 'ahorro', n: 'Ahorro programado', sub: 'Tus seguros de ahorro', v: m.savings, c: '#14B8A6', det: (data.exps || []).filter(x => x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
-    { k: 'antojos', ants, n: 'Antojos', sub: ants.length ? `${ants.length} ${ants.length === 1 ? 'compra planeada' : 'compras planeadas'} este mes` : 'Nada planeado este mes', v: antojos, c: '#E64980', det: ants.map(a => ({ n: antojoName(a) + (a.comprado ? ' (comprado)' : ''), v: a.comprado ? +a.comprado.precio || 0 : antojoPrice(a) })) }
+    { k: 'ahorro', n: 'Ahorro programado', sub: 'Tus seguros de ahorro', v: m.savings, c: 'var(--teal)', det: (data.exps || []).filter(x => x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
+    { k: 'antojos', ants, n: 'Antojos', sub: ants.length ? `${ants.length} ${ants.length === 1 ? 'compra planeada' : 'compras planeadas'} este mes` : 'Nada planeado este mes', v: antojos, c: 'var(--pink)', det: ants.map(a => ({ n: antojoName(a) + (a.comprado ? ' (comprado)' : ''), v: a.comprado ? +a.comprado.precio || 0 : antojoPrice(a) })) }
   ];
   const usado = rows.reduce((s, r) => s + r.v, 0), libre = m.income - usado;
   const emerGoal = +data.emerGoal || 0, emerSaved = emerSavedOf(data), emerFalta = Math.max(0, (emerGoal || m.income) - emerSaved);
@@ -4462,9 +4469,10 @@ function PerfilScreen(_p) {
     className: 'b-me'
   }, h('span', {
     className: 'b-avatar lg'
-  }, (_p.userName || 'B').charAt(0).toUpperCase()), h('div', null, h('div', {
-    className: 'b-title'
-  }, _p.userName || 'Mi perfil'), h('div', {
+  }, (_p.userName || 'B').charAt(0).toUpperCase()), h('div', null, h('button', {
+    className: 'b-title b-namebtn',
+    onClick: () => { const n = window.prompt('¿Cómo te llamas?', _p.userName || ''); if (n != null) _p.onName(n.trim().slice(0, 20)); }
+  }, _p.userName || 'Pon tu nombre', h('span', { className: 'b-namebtn-ed' }, ' · cambiar')), h('div', {
     className: 'b-greet'
   }, _p.saveStatus === 'saving' ? 'Guardando…' : 'Tus datos se guardan en este teléfono'))), h('section', null, h('div', {
     className: 'b-sh'
@@ -4594,6 +4602,7 @@ function QuickAddSheet(_p) {
   const [what, setWhat] = useState('');
   const [pick, setPick] = useState(null);
   const [mode, setMode] = useState('out'); // 'out' gasto · 'in' te llegó dinero // categoría elegida esperando que escribas qué fue (p. ej. "Otro")
+  const [needAmt, setNeedAmt] = useState(0);
   const whatRef = useRef(null);
   const sug = what.trim() ? guessCat(what) : null;
   // Con lo que escribiste: la categoría que elegiste, la que se adivina, o "Otro"
@@ -4725,12 +4734,13 @@ function QuickAddSheet(_p) {
   }, 'Cerrar')), h('div', {
     className: 'b-amt'
   }, h('div', {
-    className: 'b-amt-v' + (amt ? '' : ' empty')
+    className: 'b-amt-v' + (amt ? '' : ' empty') + (needAmt && !amt ? ' b-shake' : ''),
+    key: 'amt' + needAmt
   }, h(Money, {
     n: +amt || 0
   })), h('div', {
-    className: 'b-amt-h'
-  }, hint)), !heard && h('button', {
+    className: 'b-amt-h' + (needAmt && !amt ? ' b-warn' : '')
+  }, needAmt && !amt ? 'Primero escribe cuánto fue con los números de abajo' : hint)), !heard && h('button', {
     className: 'b-textbtn b-inlink',
     onClick: () => {
       setMode(mode === 'in' ? 'out' : 'in');
@@ -4801,8 +4811,8 @@ function QuickAddSheet(_p) {
   })().map(c => h('button', {
     key: c.id,
     className: 'b-cat' + (heard && voice.cat === c.id || !heard && (pick ? pick === c.id : sug && sug.id === c.id) ? ' sel' : ''),
-    disabled: !amt,
     onClick: () => {
+      if (!amt && !heard) { setNeedAmt(n => n + 1); return; }
       if (heard) return setVoice({
         ...voice,
         cat: c.id
@@ -6854,7 +6864,7 @@ function WhereMoney(_p) {
         return e('div', { key: r.k, className: 'b-bar-row' + (canOpen ? ' b-wm-open' : ''), role: canOpen ? 'button' : undefined, tabIndex: canOpen ? 0 : undefined, 'aria-expanded': canOpen ? open === r.k : undefined, onClick: canOpen ? () => setOpen(open === r.k ? null : r.k) : undefined },
           e('span', { className: 'b-bar-k' }, e(CatIcon, { c: r.c }), r.n, canOpen && e('span', { className: 'b-wm-chev', 'aria-hidden': 'true' }, open === r.k ? '▾' : '▸')),
           e('span', { className: 'b-bar-v b-num' + (r.k === 'sobra' ? ' b-ok' : '') }, fmt(r.v), r.lim > 0 ? e('span', { className: 'b-bar-lim' }, ' de ', fmt(r.lim)) : e('span', { className: 'b-bar-lim' }, ` · ${pct < 1 ? '<1' : pct}%`)),
-          e('span', { className: 'b-track sm' }, e('i', { style: { width: Math.min(100, r.lim ? ratio * 100 : pct) + '%', background: r.k === 'sobra' ? 'var(--emerald)' : r.k === 'sin' ? 'var(--muted)' : ratio > 1 ? 'var(--danger)' : ratio >= 0.8 ? 'var(--mango)' : 'var(--sky)' } })),
+          e('span', { className: 'b-track sm' }, e('i', { style: { width: Math.min(100, r.lim ? ratio * 100 : pct) + '%', background: r.k === 'sobra' ? 'var(--emerald)' : r.k === 'sin' ? 'var(--muted)' : ratio > 1 ? 'var(--danger)' : r.lim && ratio >= 0.8 ? 'var(--mango)' : (r.c && r.c.fg) || 'var(--sky)' } })),
           open === r.k && e('div', { className: 'b-wm-det' }, det.slice(0, 8).map((it, i) => e('div', { key: i, className: 'b-kv' }, e('span', null, it.n, mode === 'mes' && it.veces > 1 ? e('small', { className: 'b-kv-sub' }, `${it.veces} veces`) : null), e('span', { className: 'b-num' }, fmt(it.v)))),
             det.length > 8 && e('p', { className: 'b-note', style: { margin: '4px 0 0' } }, `y ${det.length - 8} más`)));
       }),
@@ -7149,7 +7159,7 @@ function Rule503020(_p) {
   const rows = [
     ['Necesidades', r.needs, r.pn, 50, 'var(--indigo)', 'Renta, súper, transporte, salud, servicios y pagos de deudas'],
     ['Gustos', r.wants, r.pw, 30, 'var(--mango)', 'Comer fuera, café, salidas, plataformas, compras'],
-    ['Ahorro', r.saved, r.ps, 20, 'var(--emerald)', 'Tu ahorro programado (seguros, ahorro automático)'],
+    ['Ahorro', r.saved, r.ps, 20, 'var(--teal)', 'Tu ahorro programado (seguros, ahorro automático)'],
     r.untracked > 0 && ['Salió sin anotar', r.untracked, r.pt, 0, 'var(--coral)', 'Según tus revisiones de saldo'],
     r.unknown > 0 && ['Sin explicar', r.unknown, r.pu, 0, 'var(--muted)', 'Te entra pero Budgy no sabe a dónde va']
   ].filter(Boolean);
@@ -7645,7 +7655,7 @@ function MainApp(_ref22) {
     day: 'numeric',
     month: 'long'
   });
-  const userName = loadLS(NAME_KEY) || '';
+  const [userName, setUserName] = useState(() => loadLS(NAME_KEY) || '');
   const h = new Date().getHours();
   const isQuickAdd = typeof window !== 'undefined' && window.location.search.indexOf('quick=1') !== -1;
   const _useState53 = useState('inicio'),
@@ -8520,6 +8530,7 @@ function MainApp(_ref22) {
     game,
     prefs,
     userName,
+    onName: n => { saveLS(NAME_KEY, n); setUserName(n); },
     setPrefs: updatePrefs,
     onHelp: () => setShowTutorial(tab === 'inicio' ? 'all' : tab),
     onNews: () => setShowTutorial('news'),
