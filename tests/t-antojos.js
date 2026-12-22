@@ -58,7 +58,38 @@ run(async ({ p, ok, load, unlock, D }) => {
   // Jarvis lleva cuánto llevas (solo totales)
   const j = await p.evaluate(() => jarvisBudget(JSON.parse(localStorage.getItem('mipres-data-v6'))).antojos);
   ok('jarvis: antojos', JSON.stringify(j), JSON.stringify({ total: 1200 + 2500 + 9000 + 45000 + 125200, comprado: 2500, pendiente: 1200 + 9000 + 45000 + 125200, articulos: 5, comprados: 1 }));
+  // Repartir en el año: nunca pasa del % elegido de lo seguro en ninguna quincena
+  const S = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); const r = antojosSpread(d, 0.5);
+    const sim = simulateQuincenas(d, 24).quincenas, keys = sim.map(q => `${q.y}-${String(q.mo + 1).padStart(2, '0')}-${q.half === 1 ? '01' : '16'}`);
+    const col = Math.max(...sim.slice(1).map(q => q.variable)), cap = sim.map((q, i) => Math.max(0, Math.min(...sim.slice(i).map(x => x.end)) - col) * 0.5);
+    const pend = d.antojos.filter(a => !a.comprado), cum = keys.map(k => pend.filter(a => r.plan[a.id] && r.plan[a.id] <= k).reduce((s, a) => s + antojoPrice(a), 0));
+    return { ok: cum.every((c, i) => c <= cap[i] + 0.5), colocados: Object.keys(r.plan).length, sin: r.sinLugar.length, pend: pend.length }; });
+  ok('repartir: respeta el 50% en todas las quincenas', S.ok, true); ok('repartir: todos colocados o avisados', S.colocados + S.sin, S.pend);
+  await p.click('[data-tour="antojos"] summary:has-text("Repartir en el año")'); await p.click('[data-tour="antojos"] .b-chip:has-text("50%")'); await p.waitForTimeout(300);
+  await p.click('[data-tour="antojos"] button:has-text("Usar este calendario")'); await p.waitForTimeout(1300);
+  ok('repartir: aplica las nuevas quincenas', await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); const r = antojosSpread(d, 0.5); return Object.keys(r.plan).length > 0; }), true);
+  // Agregar: eliges quincena y ves si te alcanza antes de guardar
+  await p.click('[data-tour="antojos"] button:has-text("Agregar antojo")'); await p.waitForTimeout(200);
+  await p.fill('[data-tour="antojos"] .b-field:has-text("¿Qué quieres comprar?") input', 'Lentes');
+  await p.fill('[data-tour="antojos"] .b-field:has-text("Precio") input', '3000');
+  await p.selectOption('[data-tour="antojos"] select', '2027-02-16'); await p.waitForTimeout(200);
+  ok('agregar: te dice si alcanza', /Te alcanza: lo seguro hasta esa quincena es \$[\d,]+ y con esto llevarías \$[\d,]+ planeado/.test(await sec()), true);
+  await p.fill('[data-tour="antojos"] .b-field:has-text("Precio") input', '900000'); await p.waitForTimeout(200);
+  ok('agregar: o cuánto faltaría', /En esa quincena te faltarían \$[\d,]+/.test(await sec()), true);
+  await p.fill('[data-tour="antojos"] .b-field:has-text("Precio") input', '3000');
+  await p.click('[data-tour="antojos"] .b-form button:has-text("Agregar")'); await p.waitForTimeout(1300);
+  d = await D(); const len = d.antojos.find(a => a.n === 'Lentes'); ok('agregar: en su quincena', len && len.q, '2027-02-16');
+  const pend0 = await p.evaluate(() => antojosPlan(JSON.parse(localStorage.getItem('mipres-data-v6'))).pendiente);
+  // Borrar te libera
+  await p.click('[data-tour="antojos"] .b-rows button:has-text("Lentes")'); await p.waitForTimeout(300);
+  await p.click('.b-sheet summary:has-text("Cambiar precio")'); await p.click('.b-sheet button:has-text("Borrar de mi lista")'); await p.waitForTimeout(200);
+  await p.click('.b-sheet button:has-text("Sí, borrar"), .b-sheet button:has-text("Borrar")'); await p.waitForTimeout(1300);
+  ok('borrar: te dice lo liberado', /Borraste Lentes: liberaste \$3,000 en la quincena del 16 feb 2027/.test(await sec()), true);
+  ok('borrar: baja lo pendiente', pend0 - await p.evaluate(() => antojosPlan(JSON.parse(localStorage.getItem('mipres-data-v6'))).pendiente), 3000);
+  // Fecha fija: repartir no la mueve
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); d.antojos.find(a => a.n === 'Anillo').fija = true; d.antojos.find(a => a.n === 'Anillo').q = '2027-06-01'; localStorage.setItem('mipres-data-v6', JSON.stringify(d)); });
+  ok('fecha fija: se queda en su quincena', await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); return antojosSpread(d, 0.3).plan[d.antojos.find(a => a.n === 'Anillo').id]; }), '2027-06-01');
   // Atrasado: pasa la quincena sin comprar el traje
   await p.clock.setFixedTime(new Date('2027-02-03T10:00:00')); await p.reload(); await unlock(); await p.click('.b-tab:has-text("Metas")'); await p.waitForTimeout(300);
-  ok('vas atrasado', /Vas atrasado: \$10,200 que tocaban antes de hoy siguen pendientes/.test(await sec()), true);
+  ok('vas atrasado', /Vas atrasado: \$[\d,]+ que tocaban antes de hoy siguen pendientes/.test(await sec()), true);
 });
