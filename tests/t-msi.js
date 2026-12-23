@@ -39,3 +39,11 @@ run(async ({ p, ok, load }) => {
   await load(base({ ...B, balanceDate: '2027-01-20', balanceAt: new Date('2027-01-20T09:00:00').getTime(), debts: [card, msi] }));
   ok('a meses: se aparta en la quincena', await p.evaluate(() => calcDP(JSON.parse(localStorage.getItem('mipres-data-v6'))).pendingItems.some(x => x.name === 'Pantalla' && x.amount === 2000)), true);
 });
+// Con el estimado de Budgy (no del banco), la mensualidad sí cuenta
+run(async ({ p, ok, load }) => {
+  await p.clock.setFixedTime(new Date('2026-12-23T19:00:00'));
+  const card = { id: 'c1', type: 'tarjeta', name: 'Santander Gold', balance: '3000', creditLimit: '80000', cutDay: '5', dueDay: '25', pngi: '3000', minPayment: '1000', payEst: true };
+  const msi = { id: 'm1', type: 'plan', name: 'Pantalla', cardId: 'c1', msiFrom: '2027-01', msiPaidAtFrom: 0, totalPayments: 3, paymentAmount: 2000, paidPayments: 0, dueDay: '' };
+  await load(base({ q1: '52500', q2: '52500', debts: [card, msi] }));
+  ok('estimado: la mensualidad cuenta', await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mipres-data-v6')); return msiDueIn(d, d.debts[1], '2027-01'); }), 2000);
+});
