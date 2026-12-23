@@ -625,6 +625,13 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 .b-evmove{display:flex;gap:10px;align-items:flex-end;margin-top:14px}.b-evmove .b-field{flex:1}
 .b-row2{display:flex;gap:10px;margin-top:10px}.b-row2>button{flex:1}
 .b-evdone{opacity:.6}
+.b-msibox{background:var(--surface);border-radius:var(--r-b);padding:12px 14px;margin:12px 0}
+.b-msirow{display:flex;justify-content:space-between;align-items:center;width:100%;padding:8px 0;border-top:1px solid var(--border);text-align:left;gap:10px}
+.b-msirow span:first-child{display:flex;flex-direction:column}.b-msirow small{color:var(--dim);font-size:.78rem}
+.b-msipick{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.b-msipick button{padding:6px 12px;border-radius:999px;font-size:.82rem;font-weight:600;color:var(--dim);background:var(--surface)}
+.b-msipick button.on{background:var(--indigo);color:#fff}
+.b-msiadd{display:grid;grid-template-columns:1fr 90px 70px auto;gap:6px;align-items:end;margin-top:6px}
 .b-metsub{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surface);border-radius:var(--r-b);padding:4px;margin:0 0 14px}
 .b-metsub button{padding:10px 0;border-radius:calc(var(--r-b) - 4px);font-weight:700;font-size:.9rem;color:var(--dim)}
 .b-metsub button.on{background:var(--card,#fff);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
@@ -2597,6 +2604,13 @@ const ymAdd = (ym, k) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) -
 const ymDiff = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7));
 const msiCard = (data, d) => (data.debts || []).find(c => c.id === d.cardId);
 const msiDay = (data, d) => +((msiCard(data, d) || {}).dueDay) || 0;
+const cardMsis = (data, c) => (data.debts || []).filter(p => isCardMsi(p) && p.cardId === c.id && getPlanInfo(p).remaining > 0);
+const cardMsiLeft = (data, c) => cardMsis(data, c).reduce((s, p) => s + getPlanInfo(p).remainingAmount, 0);
+// Una compra a meses nueva: la primera mensualidad llega en el siguiente estado de cuenta
+function newMsi(o) {
+  const n = Math.max(1, +o.months || 1);
+  return { id: o.id || uid(), type: 'plan', name: o.name, cardId: o.cardId, msiFrom: o.from || ymAdd(todayISO().slice(0, 7), 1), msiPaidAtFrom: 0, totalPayments: n, paymentAmount: Math.round(+o.per || o.amount / n), paidPayments: 0, dueDay: '', cat: o.cat || '', ...(o.evRef ? { evRef: o.evRef } : {}) };
+}
 function msiHeldFor(data, d) {
   if (!d.evRef) return 0;
   const ev = (data.eventos || []).find(x => x.id === d.evRef), it = ev && (ev.items || []).find(y => y.paid && y.paid.ref === d.id);
@@ -4729,6 +4743,7 @@ function QuickAddSheet(_p) {
   const [amt, setAmt] = useState(_p.initialAmount ? String(Math.round(+_p.initialAmount)) : '');
   const [method, setMethod] = useState(_p.prefs.lastPay === 'card' && !cards.length ? 'debit' : _p.prefs.lastPay || 'debit');
   const [cardId, setCardId] = useState(cards[0]?.id || '');
+  const [msiN, setMsiN] = useState(0);
   const _method = method, _cardId = cardId;
   const [voice, setVoice] = useState(null); // {state:'listening'|'heard'|'error', text, desc, cat}
   const [what, setWhat] = useState('');
@@ -4766,6 +4781,12 @@ function QuickAddSheet(_p) {
       cat: c.id,
       qid
     };
+    if (method === 'card' && !fav && msiN > 0 && _p.onAddMsi) {
+      _p.onAddMsi({ ...newMsi({ name: base.desc, cardId: cardId || cards[0]?.id || '', months: msiN, amount: n, cat: c.id }), qid });
+      _p.onSaved({ text: `Guardado: ${fmt(n)} a ${msiN} meses (${fmt(Math.round(n / msiN))} al mes desde el mes que entra)`, qid, method, cat: c.id, amount: n });
+      _p.setPrefs({ lastPay: method });
+      return;
+    }
     if (method === 'card') _p.onAddCard({
       ...base,
       cardId: cardId || cards[0]?.id || ''
@@ -4928,7 +4949,15 @@ function QuickAddSheet(_p) {
     key: c.id,
     className: cardId === c.id ? 'on' : '',
     onClick: () => setCardId(c.id)
-  }, c.name))), mode === 'in' ? h('button', {
+  }, c.name))), mode !== 'in' && method === 'card' && h('div', {
+    className: 'b-msipick',
+    role: 'group',
+    'aria-label': 'De contado o a meses'
+  }, [[0, 'De contado'], [3, '3 meses'], [6, '6 meses'], [12, '12 meses'], [18, '18 meses']].map(([k, l]) => h('button', {
+    key: k,
+    className: msiN === k ? 'on' : '',
+    onClick: () => setMsiN(k)
+  }, l))), mode === 'in' ? h('button', {
     className: 'b-primary b-what-save',
     disabled: !(+amt > 0),
     onClick: saveIncome
@@ -5131,7 +5160,7 @@ function AddDebtSheet(_p) {
   const finish = d => {
     const out = { ...d, name: d.name.trim(), entity: d.type === 'deadline' ? d.name.trim() : d.entity, person: d.type === 'informal' ? d.name.trim() : d.person };
     // A meses con tarjeta: queda ligada a esa tarjeta y avanza sola cada mes
-    if (d.type === 'plan' && d.via && d.via !== 'none') Object.assign(out, { cardId: d.via, msiFrom: new Date().toLocalISO().slice(0, 7), msiPaidAtFrom: +d.paidPayments || 0, dueDay: '' });
+    if (d.type === 'plan' && d.via && d.via !== 'none') Object.assign(out, { cardId: d.via, msiFrom: +d.paidPayments > 0 ? new Date().toLocalISO().slice(0, 7) : ymAdd(new Date().toLocalISO().slice(0, 7), 1), msiPaidAtFrom: +d.paidPayments || 0, dueDay: '' });
     delete out.via;
     if (_p.onAddDebt(out)) _p.onDone(out.name);
   };
@@ -5324,6 +5353,8 @@ function StatementSheet(_p) {
   const [vals, setVals] = useState({});
   const [total, setTotal] = useState('');
   const [inBal, setInBal] = useState(true);
+  const [msis, setMsis] = useState([]);
+  const [mf, setMf] = useState({ n: '', per: '', left: '' });
   const card = cards.find(c => c.id === cardId);
   const cats = allQuickCats().filter(c => c.id !== 'v6');
   const sum = Object.values(vals).reduce((s, v) => s + (+v || 0), 0);
@@ -5338,7 +5369,10 @@ function StatementSheet(_p) {
     const d = already ? data.balanceDate : late ? todayISO() : date, ts = already ? (data.balanceAt || Date.now()) - 1 : (inBal ? 1 : Date.now());
     const rows = [...cats.filter(c => +vals[c.id] > 0).map(c => [c.id, +vals[c.id]]), ...(rest > 0 ? [['v6', rest]] : [])];
     const label = `Estado de cuenta ${card.name} ${MES_CORTO[+date.slice(5, 7) - 1]}`;
-    _p.onSave(rows.map(([cat, amount]) => ({ id: uid(), amount: Math.round(amount), cat, desc: label, date: d, ts, cardId: card.id, statement: date.slice(0, 7) })), { card: card.id, month: date.slice(0, 7), total: Math.round(sum + rest) });
+    // Mes de la primera mensualidad que falta: la de este estado de cuenta (se paga en su fecha límite)
+    const dueYm = +card.dueDay > 0 && +card.dueDay < +card.cutDay ? ymAdd(date.slice(0, 7), 1) : date.slice(0, 7);
+    const newMsis = msis.map(m => newMsi({ name: m.n, cardId: card.id, months: m.left, per: m.per, from: dueYm }));
+    _p.onSave(rows.map(([cat, amount]) => ({ id: uid(), amount: Math.round(amount), cat, desc: label, date: d, ts, cardId: card.id, statement: date.slice(0, 7) })), { card: card.id, month: date.slice(0, 7), msis: newMsis, total: Math.round(sum + rest) });
   };
   return e(Sheet, { title: 'Cargar estado de cuenta', label: 'Tarjeta', onClose: _p.onClose },
     cards.length > 1 && e('div', { className: 'b-cardpick' }, cards.map(c => e('button', { key: c.id, className: cardId === c.id ? 'on' : '', onClick: () => setCardId(c.id) }, c.name))),
@@ -5349,7 +5383,16 @@ function StatementSheet(_p) {
     e('div', { className: 'b-kv', style: { marginTop: 10 } }, e('span', null, 'Por categoría'), e('b', { className: 'b-num' }, fmt(sum))),
     rest > 0 && e('div', { className: 'b-kv' }, e('span', null, 'Va a «Otro» (resto del total)'), e('b', { className: 'b-num' }, fmt(rest))),
     e(Switch, { title: 'El saldo de esta tarjeta en Budgy ya incluye estas compras', sub: 'Si sí, solo se registran como gasto (no suben tu deuda).', on: inBal, onToggle: () => setInBal(!inBal) }),
-    e('button', { className: 'b-primary', style: { marginTop: 12 }, disabled: !(sum + rest > 0), onClick: save }, `Guardar ${fmt(sum + rest)}`));
+    e('p', { className: 'b-field-l', style: { marginTop: 16 } }, 'Compras a meses en este estado de cuenta'),
+    cardMsis(data, card).length > 0 && e('p', { className: 'b-cap', style: { margin: '0 0 6px' } }, `Ya registradas: ${cardMsis(data, card).map(p => p.name).join(', ')}. No las repitas.`),
+    msis.map((m, i) => e('div', { key: i, className: 'b-kv' }, e('span', null, `${m.n} · ${fmt(m.per)} × ${m.left}`), e('button', { className: 'b-textbtn danger', onClick: () => setMsis(msis.filter((_, j) => j !== i)) }, 'Quitar'))),
+    e('div', { className: 'b-msiadd' },
+      e(Field, { label: 'Compra', text: true, value: mf.n, ph: 'Ej. Pantalla', onChange: v => setMf({ ...mf, n: v }) }),
+      e(Field, { label: 'Mensualidad', value: mf.per, ph: '$0', onChange: v => setMf({ ...mf, per: v }) }),
+      e(Field, { label: 'Faltan', value: mf.left, ph: '6', onChange: v => setMf({ ...mf, left: v.replace(/\D/g, '').slice(0, 2) }) }),
+      e('button', { className: 'b-secondary', disabled: !(mf.n.trim() && +mf.per > 0 && +mf.left > 0), onClick: () => { setMsis([...msis, { n: mf.n.trim(), per: +mf.per, left: +mf.left }]); setMf({ n: '', per: '', left: '' }); } }, 'Agregar')),
+    e('p', { className: 'b-cap', style: { margin: '6px 0 0' } }, 'Viene como «mensualidad 3 de 12»: en «Faltan» pon cuántas quedan, incluida la de este mes.'),
+    e('button', { className: 'b-primary', style: { marginTop: 12 }, disabled: !(sum + rest > 0 || msis.length), onClick: save }, msis.length && !(sum + rest > 0) ? `Guardar ${msis.length === 1 ? '1 compra' : msis.length + ' compras'} a meses` : `Guardar ${fmt(sum + rest)}${msis.length ? ` y ${msis.length} a meses` : ''}`));
 }
 function DebtSheet(_p) {
   const d = _p.d, a = _p.actions;
@@ -5401,7 +5444,13 @@ function DebtSheet(_p) {
     e('div', { className: 'b-debt-head' }, e(CatIcon, { c: k, big: true }), e('div', null,
       e('div', { className: 'b-wiz-q' }, d.name),
       e('div', { className: 'b-d' }, dueLabel(d.urg ? d.urg.daysLeft : null), pay > 0 ? ` · ${fmt(pay)} al mes` : ''))),
-    e('div', null, e('div', { className: 'b-amount sm' }, e(Money, { n: bal })), e('div', { className: 'b-cap' }, 'te falta por pagar')),
+    e('div', null, e('div', { className: 'b-amount sm' }, e(Money, { n: bal })), e('div', { className: 'b-cap' }, d.type === 'tarjeta' && cardMsiLeft(_p.data || {}, d) > 0 ? 'saldo normal de la tarjeta (sin lo de meses)' : 'te falta por pagar')),
+    d.type === 'tarjeta' && cardMsiLeft(_p.data || {}, d) > 0 && e('div', { className: 'b-msibox' },
+      e('div', { className: 'b-kv' }, e('b', null, 'Compras a meses'), e('b', { className: 'b-num' }, fmt(cardMsiLeft(_p.data, d)))),
+      cardMsis(_p.data, d).map(p => { const pi = getPlanInfo(p); return e('button', { key: p.id, className: 'b-msirow', onClick: () => _p.onOpen && _p.onOpen(p.id) },
+        e('span', null, e('b', null, p.name), e('small', null, `${fmt(+p.paymentAmount)} al mes · ${pi.remaining === 1 ? 'falta 1' : `faltan ${pi.remaining}`} de ${pi.total}${p.msiFrom > todayISO().slice(0, 7) ? ` · empieza en ${MES_CORTO[+p.msiFrom.slice(5, 7) - 1]}` : ''}`)),
+        e('span', { className: 'b-num' }, fmt(pi.remainingAmount))); }),
+      e('p', { className: 'b-cap', style: { margin: '6px 0 0' } }, 'Cada mes se suma una mensualidad a tu pago de la tarjeta. Budgy ya la descuenta de tu libre.')),
     d.type === 'tarjeta' && e(More, { title: '¿Qué es el corte y la fecha límite?' }, (() => {
       const dt = cardDates(d);
       if (!dt || !dt.due) return e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Corte: cuando el banco cierra tu mes. Límite de pago: último día sin intereses. Ponlos en «Editar datos».');
@@ -5491,29 +5540,31 @@ function DebtsSection(_p) {
   const never = payoffs.some(p => p.neverPaysOff);
   const first = list[0] && !isSettled(list[0]) && debtBalance(list[0], cardTxAfter(data)) > 0 ? list[0] : null;
   const firstWhy = first ? first.urg && (first.urg.key === 'critical' || first.urg.key === 'danger') ? 'Vence pronto: atrasarte te cuesta recargos.' : first.interestCost > 0 ? `Es la que más te cobra: unos ${fmt(first.interestCost)} al mes de intereses.` : 'Es la más próxima a vencer.' : '';
-  const openDebt = open && list.find(d => d.id === open);
+  const openDebt = open && (data.debts || []).find(d => d.id === open);
+  const shown = list.filter(d => !(isCardMsi(d) && (data.debts || []).some(c => c.id === d.cardId)));
   return e(React.Fragment, null,
     added && e('p', { className: 'b-calm', style: { marginTop: 12 } }, e(Icon, { d: IC.check }), `Listo: agregamos “${added}” a tu plan.`),
-    list.length > 0 && e('div', { className: 'b-rows b-debts' }, list.map((d, i) => {
-      const pay = debtPay(d);
+    shown.length > 0 && e('div', { className: 'b-rows b-debts' }, shown.map((d, i) => {
+      const pay = debtPay(d), msiLeft = d.type === 'tarjeta' ? cardMsiLeft(data, d) : 0, nMsi = msiLeft > 0 ? cardMsis(data, d).length : 0;
       const paid = d.type !== 'plan' && paidFor(d, dueMonthOf(d));
       return e('button', { key: d.id, onClick: () => setOpen(d.id) },
         e(CatIcon, { c: debtKind(d.type) }),
         e('div', { className: 'b-m' },
-          first && i === 0 && list.length > 1 && e('div', { className: 'b-first' }, 'Paga esta primero'),
+          first && i === 0 && shown.length > 1 && e('div', { className: 'b-first' }, 'Paga esta primero'),
           e('div', { className: 'b-n' }, d.name),
           e('div', { className: 'b-d' }, isSettled(d) ? e('span', { className: 'b-ok' }, '✓ Liquidada: ya no debes nada. Puedes borrarla.') :
             isCardMsi(d) ? `A meses con ${((data.debts || []).find(c => c.id === d.cardId) || { name: 'tu tarjeta' }).name} · ${getPlanInfo(d).paid} de ${getPlanInfo(d).total} · ${fmt(+d.paymentAmount || 0)} al mes` :
             paid ? e('span', { className: 'b-ok' }, '✓ Pagada este mes') : dueLabel(d.urg ? d.urg.daysLeft : null), pay > 0 && !paid && !isCardMsi(d) && !isSettled(d) ? ` · ${fmt(pay)}` : ''),
-          first && i === 0 && list.length > 1 && e('div', { className: 'b-d' }, firstWhy)),
-        e('span', { className: 'b-n b-num' }, fmt(debtBalance(d, cardTxAfter(data)))));
+          msiLeft > 0 && e('div', { className: 'b-d' }, `Incluye ${fmt(msiLeft)} a meses (${nMsi} ${nMsi === 1 ? 'compra' : 'compras'})`),
+          first && i === 0 && shown.length > 1 && e('div', { className: 'b-d' }, firstWhy)),
+        e('span', { className: 'b-n b-num' }, fmt(debtBalance(d, cardTxAfter(data)) + msiLeft)));
     })),
     (minCost > 0 || never) && e('div', { className: 'b-insight-box', style: { marginTop: 14 } },
       e('b', null, 'Lo que cuesta pagar solo el mínimo'),
       e('p', null, never ? 'Al menos una de tus deudas nunca se termina pagando solo el mínimo. Ábrela para ver cuánto más necesitas.' : `Si solo pagas mínimos, vas a pagar ${fmt(minCost)} de intereses que no bajan tu deuda.`)),
     e('button', { className: 'b-primary ghost', onClick: () => setAdding(true) }, e(Icon, { d: IC.plus, w: 2.4 }), 'Agregar una deuda'),
     adding && e(AddDebtSheet, { cards: (data.debts || []).filter(c => c.type === 'tarjeta'), onAddDebt: a.onAddDebt, onClose: () => setAdding(false), onDone: n => { setAdding(false); setAdded(n); } }),
-    openDebt && e(DebtSheet, { d: openDebt, actions: a, data, cardTx: cardTxAfter(data), onClose: () => setOpen(null) }));
+    openDebt && e(DebtSheet, { key: openDebt.id, d: openDebt, actions: a, data, cardTx: cardTxAfter(data), onOpen: setOpen, onClose: () => setOpen(null) }));
 }
 function LoansSection(_p) {
   const loans = _p.data.loans || [];
@@ -6735,7 +6786,7 @@ function evPayUpdate(data, ev, it, p) {
   if (isMsi) {
     const n = Math.max(1, +p.months || 1);
     // La primera mensualidad llega en el siguiente estado de cuenta
-    ch.debts = [...(data.debts || []), { id, type: 'plan', name: desc, cardId: p.cardId, msiFrom: ymAdd(today.slice(0, 7), 1), msiPaidAtFrom: 0, totalPayments: n, paymentAmount: Math.round(p.amount / n), paidPayments: 0, dueDay: '', evRef: ev.id }];
+    ch.debts = [...(data.debts || []), newMsi({ id, name: desc, cardId: p.cardId, months: n, amount: p.amount, cat: it.cat, evRef: ev.id })];
   } else if (p.method === 'tarjeta' && p.cardId) {
     ch.cardTransactions = [...(data.cardTransactions || []), { id, amount: p.amount, desc, cat: it.cat || 'v6', date: today, ts: Date.now(), cardId: p.cardId, evRef: ev.id }];
   } else {
@@ -6745,12 +6796,12 @@ function evPayUpdate(data, ev, it, p) {
   return ch;
 }
 function evUnpayUpdate(data, ev, it) {
-  const r = it.paid || {};
+  const r = it.paid || {}, heldNow = evHeld(data, ev, it);
   return {
     cashTransactions: (data.cashTransactions || []).filter(t => t.id !== r.ref),
     cardTransactions: (data.cardTransactions || []).filter(t => t.id !== r.ref),
     debts: (data.debts || []).filter(d => d.id !== r.ref),
-    eventos: (data.eventos || []).map(x => x.id !== ev.id ? x : { ...x, saved: (+x.saved || 0) + (+r.rel || 0) + (+r.hold || 0), items: x.items.map(y => y.id === it.id ? { ...y, paid: null } : y) })
+    eventos: (data.eventos || []).map(x => x.id !== ev.id ? x : { ...x, saved: (+x.saved || 0) + (+r.rel || 0) + heldNow, items: x.items.map(y => y.id === it.id ? { ...y, paid: null } : y) })
   };
 }
 function LoQueViene(_p) {
@@ -8983,7 +9034,8 @@ function MainApp(_ref22) {
     const key = t.method === 'card' ? 'cardTransactions' : 'cashTransactions';
     setData(prev => ({
       ...prev,
-      [key]: (prev[key] || []).filter(x => x.qid !== t.qid)
+      [key]: (prev[key] || []).filter(x => x.qid !== t.qid),
+      debts: (prev.debts || []).filter(x => !x.qid || x.qid !== t.qid)
     }));
   };
   const screenProps = {
@@ -9192,6 +9244,7 @@ function MainApp(_ref22) {
     },
     onAddCash: actions.addCash,
     onAddCard: actions.addCard,
+    onAddMsi: p => update({ debts: [...(data.debts || []), p] }),
     onAddCat: name => {
       // Si ya existe con ese nombre, se usa la misma
       const prev = allQuickCats().find(c => c.n.toLowerCase() === name.toLowerCase());
@@ -9302,7 +9355,7 @@ function MainApp(_ref22) {
   }), stmtOpen && _h(StatementSheet, {
     data,
     onClose: () => setStmtOpen(false),
-    onSave: (txs, st) => { update({ cardTransactions: [...(data.cardTransactions || []), ...txs], statements: [...(data.statements || []).filter(x => !(x.card === st.card && x.month === st.month)), { ...st, at: todayISO() }].slice(-36) }); setStmtOpen(false); }
+    onSave: (txs, st) => { update({ cardTransactions: [...(data.cardTransactions || []), ...txs], debts: [...(data.debts || []), ...(st.msis || [])], statements: [...(data.statements || []).filter(x => !(x.card === st.card && x.month === st.month)), { ...st, msis: undefined, at: todayISO() }].slice(-36) }); setStmtOpen(false); }
   }), freshOpen && _h(FreshStartSheet, {
     data: data,
     dp: dp,
