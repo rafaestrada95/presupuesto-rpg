@@ -2605,7 +2605,8 @@ function msiHeldFor(data, d) {
 function msiDueIn(data, d, ym) {
   if (!isCardMsi(d) || !d.msiFrom) return 0;
   const c = msiCard(data, d);
-  if (c && (+c.pngi > 0 || +c.minPayment > 0)) return 0;
+  // Solo los montos reales del estado de cuenta incluyen la mensualidad; el estimado de Budgy no
+  if (c && !c.payEst && (+c.pngi > 0 || +c.minPayment > 0)) return 0;
   const idx = ymDiff(d.msiFrom, ym), total = +d.totalPayments || 0, per = +d.paymentAmount || 0;
   if (idx < 0 || (+d.msiPaidAtFrom || 0) + idx >= total) return 0;
   // Las que ya cubre lo que apartaste para un evento
@@ -4213,7 +4214,7 @@ function planDelMes(data, ym) {
   const det = k => wm.list.filter(k).flatMap(r => Object.values(r.det).length > 1 ? Object.values(r.det).map(d => ({ n: d.n, v: d.v })) : [{ n: r.n, v: r.v }]);
   const rows = [
     { k: 'fijos', n: 'Gastos fijos', sub: 'Renta, servicios y lo que pagas cada mes', v: m.fixed, c: 'var(--indigo)', det: (data.exps || []).filter(x => !x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
-    { k: 'deudas', n: 'Pagos de deudas', sub: 'Préstamos y planes; lo que pagas de tarjeta ya está en tus gastos', v: m.debts, c: 'var(--violet)', det: det(r => r.k === 'deudas') },
+    { k: 'deudas', n: 'Pagos de deudas', sub: 'Préstamos, planes y compras a meses', v: m.debts, c: 'var(--violet)', det: wm.list.filter(r => r.k === 'deudas').flatMap(r => Object.values(r.det).map(d => ({ n: d.n, v: d.v }))) },
     { k: 'dia', n: 'Día a día', sub: m.source === 'real' ? 'Comida, gasolina, salidas: a tu ritmo real' : 'Comida, gasolina, salidas: estimado', v: m.variable - m.untracked, c: 'var(--sky)', det: det(r => r.k[0] === 'q') },
     { k: 'sin', n: 'Salió sin anotar', sub: 'Según tus revisiones de saldo', v: m.untracked, c: 'var(--coral)', det: [] },
     { k: 'ahorro', n: 'Ahorro programado', sub: 'Tus seguros de ahorro', v: m.savings, c: 'var(--teal)', det: (data.exps || []).filter(x => x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
@@ -5488,7 +5489,7 @@ function DebtsSection(_p) {
   const payoffs = data.debts.filter(d => (d.type === 'tarjeta' || d.type === 'prestamo') && +d.interestRate > 0).map(d => getPayoffProjection(d.balance, debtPay(d), d.interestRate)).filter(Boolean);
   const minCost = payoffs.reduce((s, p) => s + (p.neverPaysOff ? 0 : p.totalInterest), 0);
   const never = payoffs.some(p => p.neverPaysOff);
-  const first = list[0] && !isSettled(list[0]) ? list[0] : null;
+  const first = list[0] && !isSettled(list[0]) && debtBalance(list[0], cardTxAfter(data)) > 0 ? list[0] : null;
   const firstWhy = first ? first.urg && (first.urg.key === 'critical' || first.urg.key === 'danger') ? 'Vence pronto: atrasarte te cuesta recargos.' : first.interestCost > 0 ? `Es la que más te cobra: unos ${fmt(first.interestCost)} al mes de intereses.` : 'Es la más próxima a vencer.' : '';
   const openDebt = open && list.find(d => d.id === open);
   return e(React.Fragment, null,
@@ -7235,7 +7236,7 @@ function whereMoney(data, mode) {
   // Un mes normal: tus pagos fijos, tus deudas y tu ritmo real de gasto por categoría (o tus límites)
   const m = monthlyModel(data);
   (data.exps || []).forEach(x => { const [k, n, c] = fixedOf(x); add(k, n, +x.amount || 0, c, null, x.name); });
-  (data.debts || []).forEach(d => { const v = isCardMsi(d) ? msiDueIn(data, d, todayISO().slice(0, 7)) : isSettled(d) ? 0 : d.type === 'plan' ? (getPlanInfo(d).remaining > 0 ? +d.paymentAmount || 0 : 0) : isDeadlineDebt(d) || d.type === 'informal' && d.informalMode !== 'fixed' ? 0 : debtMonthPay(d); add('deudas', 'Tarjetas y deudas', v, WM_IC.deudas, null, d.name); });
+  (data.debts || []).forEach(d => { const v = isCardMsi(d) ? msiDueIn(data, d, todayISO().slice(0, 7)) : isSettled(d) ? 0 : d.type === 'plan' ? (getPlanInfo(d).remaining > 0 ? +d.paymentAmount || 0 : 0) : isDeadlineDebt(d) || d.type === 'informal' && d.informalMode !== 'fixed' ? 0 : debtMonthPay(d); add('deudas', 'Tarjetas y deudas', v, WM_IC.deudas, null, isCardMsi(d) ? `${d.name} (a meses)` : d.name); });
   const today = todayISO(), since = shiftDay(today, -60);
   const fixedNames = (data.exps || []).map(x => String(x.name || '').toLowerCase().trim()).filter(n => n.length >= 3);
   const tx = spendTx(data).filter(t => t.date && t.date > since && t.date <= today && !t.fixedRef && !fixedNames.some(n => String(t.desc || '').toLowerCase().includes(n)));
