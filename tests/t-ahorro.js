@@ -9,8 +9,8 @@ run(async ({ p, ok, load }) => {
   const t = (await p.textContent('[data-tour="regla"]')).replace(/\s+/g, ' ');
   ok('ahorro = solo lo programado', /Ahorro13%meta 20%\$13,570 al mes/.test(t), true);
   ok('lo demás: sin explicar', /Sin explicar54%\$56,430 al mes · Te entra pero Budgy no sabe a dónde va/.test(t), true);
-  ok('lo explica', /Hay \$56,430 al mes que Budgy no sabe a dónde se van/.test(t), true);
+  ok('lo explica', /\$56,430 al mes sin saber a dónde van/.test(t), true);
   ok('no felicita por 67%', /Muy bien/.test(t), false);
-  ok('plan del mes avisa', /Ojo: \$56,430 libres al mes es mucho/.test(await p.textContent('[data-tour="plan-mes"]')), true);
+  ok('plan del mes avisa', /Ojo: \$56,430 libres es mucho/.test(await p.textContent('[data-tour="plan-mes"]')), true);
   ok('salud: ahorro programado', /Tu ahorro programado es 13% de lo que ganas/.test(await p.innerText('body')), true);
 });

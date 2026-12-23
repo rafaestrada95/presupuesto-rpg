@@ -14,7 +14,7 @@ run(async ({ p, ok, load, unlock, D }) => {
     varExps: [{ id: 'v', catId: 'comida', amount: 6000 }] }));
   await p.click('.b-tab:has-text("Metas")'); await p.waitForTimeout(300);
   const sec = () => p.textContent('[data-tour="antojos"]').then(t => t.replace(/\s+/g, ' '));
-  ok('vacía para todos', /Planea lo que quieres comprar/.test(await sec()), true);
+  ok('vacía para todos', /Planea qué comprar y cuándo/.test(await sec()), true);
   await p.click('[data-tour="antojos"] summary:has-text("Cargar una lista")');
   await p.fill('[data-tour="antojos"] textarea', CODE); await p.click('[data-tour="antojos"] button:has-text("Cargar lista")'); await p.waitForTimeout(1300);
   ok('lista cargada', (await D()).antojos.length, 5); ok('mensaje', /5 antojos agregados/.test(await sec()), true);
