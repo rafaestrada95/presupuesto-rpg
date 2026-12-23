@@ -2591,6 +2591,27 @@ function dueMonthOf(d, now) {
   return new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocalISO().slice(0, 7);
 }
 // Tarjeta: si registraste el "pago para no generar intereses", ese es el pago del mes
+// Compras a meses con tarjeta: la mensualidad que cae en un mes (ym) y que nada más está cubriendo.
+// Si ya pusiste los montos de tu estado de cuenta, ahí ya viene la mensualidad: no se cuenta dos veces.
+const ymAdd = (ym, k) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const ymDiff = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7));
+const msiCard = (data, d) => (data.debts || []).find(c => c.id === d.cardId);
+const msiDay = (data, d) => +((msiCard(data, d) || {}).dueDay) || 0;
+function msiHeldFor(data, d) {
+  if (!d.evRef) return 0;
+  const ev = (data.eventos || []).find(x => x.id === d.evRef), it = ev && (ev.items || []).find(y => y.paid && y.paid.ref === d.id);
+  return it ? +it.paid.hold || 0 : 0;
+}
+function msiDueIn(data, d, ym) {
+  if (!isCardMsi(d) || !d.msiFrom) return 0;
+  const c = msiCard(data, d);
+  if (c && (+c.pngi > 0 || +c.minPayment > 0)) return 0;
+  const idx = ymDiff(d.msiFrom, ym), total = +d.totalPayments || 0, per = +d.paymentAmount || 0;
+  if (idx < 0 || (+d.msiPaidAtFrom || 0) + idx >= total) return 0;
+  // Las que ya cubre lo que apartaste para un evento
+  if (per > 0 && idx < Math.floor(msiHeldFor(data, d) / per + 1e-9)) return 0;
+  return per;
+}
 const debtMonthPay = d => isSettled(d) || isCardMsi(d) ? 0 : d.type === 'tarjeta' && +d.pngi > 0 ? +d.pngi : d.type === 'plan' ? +(d.paymentAmount || 0) : d.type === 'informal' && d.informalMode === 'fixed' ? +(d.paymentAmount || 0) : +(d.minPayment || d.monthlyPayment || 0);
 // Deuda liquidada: saldo en cero (o compra a meses sin pagos pendientes). Ya no hay nada que pagar ni recordar.
 const isSettled = d => d.type === 'plan' ? getPlanInfo(d).remaining <= 0 : d.type !== 'tarjeta' && d.balance !== '' && d.balance != null && +d.balance <= 0;
@@ -2754,6 +2775,12 @@ function calcDP(data) {
       if (pay > 0) pendingItems.push({ name: d.name, amount: pay, debtId: d.id, when: isDeadlineDebt(d) ? fmtDate(deadlineOf(d)) : `día ${d.dueDay}` });
       return s + pay;
     }, 0);
+    // Mensualidades a meses que se cobran en lo que queda de esta quincena
+    (data.debts || []).filter(isCardMsi).forEach(d => {
+      const dd = msiDay(data, d), amt = msiDueIn(data, d, curMonth);
+      if (!(amt > 0) || !dd || (isQ1 ? !(dd <= 15 && dd >= day) : !(dd >= 16 && dd >= day))) return;
+      pendingDebts += amt; pendingItems.push({ name: d.name, amount: amt, debtId: d.id, when: `día ${dd} · a meses` });
+    });
     // Pagos que vencieron en los últimos 7 días y no has dicho si los pagaste: siguen apartados hasta que
     // contestes «¿Ya pagaste?» en Inicio (antes se liberaban solos al pasar la fecha y el libre saltaba)
     const od = data.overdue || {};
@@ -6554,7 +6581,7 @@ function goalsThisQuincena(data) {
   return savingGoals(data).map(a => ({ a, amt: Math.round((goalSchedule(a, k)[0] || {}).amt || 0) })).filter(x => x.amt > 0);
 }
 function apartadosTotal(data) {
-  return [...(data.apartados || []), ...(data.eventos || []).filter(ev => !ev.done)].reduce((s, a) => s + Math.max(0, +a.saved || 0), 0);
+  return [...(data.apartados || []), ...(data.eventos || []).filter(ev => !ev.done)].reduce((s, a) => s + Math.max(0, +a.saved || 0), 0) + evHeldTotal(data);
 }
 // Sin saldo real, solo resta lo apartado en esta quincena (el estimado se calcula por quincena)
 function apartadosThisQuincena(data, now) {
@@ -6700,17 +6727,20 @@ const savingGoals = data => [...(data.apartados || []), ...evGoals(data)];
 // Lo que dejó de ser libre al pagar: lo apartado cubre el pago
 function evPayUpdate(data, ev, it, p) {
   const id = uid(), today = todayISO(), desc = `${ev.name}: ${it.n}`;
-  const rel = Math.min(+ev.saved || 0, p.amount);
+  const isMsi = p.method === 'msi' && p.cardId;
+  // A meses: lo apartado no se libera de golpe, se queda para las mensualidades y se va soltando una por mes
+  const hold = isMsi ? Math.min(+ev.saved || 0, p.amount) : 0, rel = isMsi ? 0 : Math.min(+ev.saved || 0, p.amount);
   const ch = {};
-  if (p.method === 'msi' && p.cardId) {
+  if (isMsi) {
     const n = Math.max(1, +p.months || 1);
-    ch.debts = [...(data.debts || []), { id, type: 'plan', name: desc, cardId: p.cardId, msiFrom: today.slice(0, 7), msiPaidAtFrom: 0, totalPayments: n, paymentAmount: Math.round(p.amount / n), paidPayments: 0, dueDay: '', evRef: ev.id }];
+    // La primera mensualidad llega en el siguiente estado de cuenta
+    ch.debts = [...(data.debts || []), { id, type: 'plan', name: desc, cardId: p.cardId, msiFrom: ymAdd(today.slice(0, 7), 1), msiPaidAtFrom: 0, totalPayments: n, paymentAmount: Math.round(p.amount / n), paidPayments: 0, dueDay: '', evRef: ev.id }];
   } else if (p.method === 'tarjeta' && p.cardId) {
     ch.cardTransactions = [...(data.cardTransactions || []), { id, amount: p.amount, desc, cat: it.cat || 'v6', date: today, ts: Date.now(), cardId: p.cardId, evRef: ev.id }];
   } else {
     ch.cashTransactions = [...(data.cashTransactions || []), { id, amount: p.amount, desc, cat: it.cat || 'v6', date: today, ts: Date.now(), method: 'debit', evRef: ev.id }];
   }
-  ch.eventos = (data.eventos || []).map(x => x.id !== ev.id ? x : { ...x, saved: (+x.saved || 0) - rel, items: x.items.map(y => y.id === it.id ? { ...y, paid: { amount: p.amount, date: today, method: p.method, ref: id, rel } } : y) });
+  ch.eventos = (data.eventos || []).map(x => x.id !== ev.id ? x : { ...x, saved: (+x.saved || 0) - rel - hold, items: x.items.map(y => y.id === it.id ? { ...y, paid: { amount: p.amount, date: today, method: p.method, ref: id, rel, hold } } : y) });
   return ch;
 }
 function evUnpayUpdate(data, ev, it) {
@@ -6719,7 +6749,7 @@ function evUnpayUpdate(data, ev, it) {
     cashTransactions: (data.cashTransactions || []).filter(t => t.id !== r.ref),
     cardTransactions: (data.cardTransactions || []).filter(t => t.id !== r.ref),
     debts: (data.debts || []).filter(d => d.id !== r.ref),
-    eventos: (data.eventos || []).map(x => x.id !== ev.id ? x : { ...x, saved: (+x.saved || 0) + (+r.rel || 0), items: x.items.map(y => y.id === it.id ? { ...y, paid: null } : y) })
+    eventos: (data.eventos || []).map(x => x.id !== ev.id ? x : { ...x, saved: (+x.saved || 0) + (+r.rel || 0) + (+r.hold || 0), items: x.items.map(y => y.id === it.id ? { ...y, paid: null } : y) })
   };
 }
 function LoQueViene(_p) {
@@ -6743,6 +6773,18 @@ function LoQueViene(_p) {
       e('span', { className: 'b-num b-lqv-v' }, r.tot ? fmt(r.tot) : '—')))),
     e('p', { className: 'b-cap' }, e('span', { style: { color: '#7C3AED', fontWeight: 700 } }, '■ '), 'Eventos  ', e('span', { style: { color: 'var(--pink)', fontWeight: 700 } }, '■ '), 'Antojos'));
 }
+// Lo que sigue apartado para mensualidades: cada mes, en tu fecha de pago, se suelta una
+function evHeld(data, ev, it) {
+  const r = it.paid || {}, hold = +r.hold || 0;
+  if (!(hold > 0)) return 0;
+  const d = (data.debts || []).find(x => x.id === r.ref);
+  if (!d) return 0;
+  const per = +d.paymentAmount || 0, n = +d.totalPayments || 0, day = msiDay(data, d) || 1, t = todayISO();
+  let gone = 0;
+  for (let k = 0; k < n; k++) { const ym = ymAdd(d.msiFrom, k), last = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate(); if (`${ym}-${String(Math.min(day, last)).padStart(2, '0')}` <= t) gone++; else break; }
+  return Math.max(0, hold - gone * per);
+}
+const evHeldTotal = data => (data.eventos || []).reduce((s, ev) => s + (ev.items || []).reduce((x, it) => x + evHeld(data, ev, it), 0), 0);
 function EventosSection(_p) {
   const data = _p.data, list = (data.eventos || []).slice().sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (a.date < b.date ? -1 : 1));
   const [open, setOpen] = useState(null);
@@ -6811,7 +6853,7 @@ function EventoSheet(_p) {
       !ev.done && pend > 0 && e('span', null, pq > 0 ? `Aparta ${fmt(pq)} cada quincena para llegar a cada pago.` : 'Ya tienes apartado lo de tus pagos.')),
     e('div', { className: 'b-rows', style: { marginTop: 10 } }, ev.items.map(it => e('div', { key: it.id, className: 'b-evrow' },
       e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, it.n),
-        e('div', { className: 'b-d' }, it.paid ? `Pagado ${fmt(it.paid.amount)} el ${fmtDate(it.paid.date)}${it.paid.method === 'msi' ? ' a meses' : it.paid.method === 'tarjeta' ? ' con tarjeta' : ''}` :
+        e('div', { className: 'b-d' }, it.paid ? `Pagado ${fmt(it.paid.amount)} el ${fmtDate(it.paid.date)}${it.paid.method === 'msi' ? ` a meses${evHeld(data, ev, it) > 0 ? ` · ${fmt(evHeld(data, ev, it))} apartados para las mensualidades` : ''}` : it.paid.method === 'tarjeta' ? ' con tarjeta' : ''}` :
           `${it.when === 'ya' ? 'Lo pagas ya' : it.when === 'antes' ? 'Un mes antes' : 'En el evento'}${ev.con && it.pp && ev.paga !== 'cada' ? ' · por los 2' : ''}${it.pay === 'tarjeta' ? ' · tarjeta' : it.pay === 'msi' ? ` · ${it.months} meses` : ''}`)),
       e('span', { className: 'b-n b-num' }, fmt(it.paid ? it.paid.amount : evShare(ev, it))),
       !ev.done && (it.paid ? e('button', { className: 'b-textbtn', onClick: () => _p.onUpdate(evUnpayUpdate(data, ev, it)) }, 'Deshacer') :
@@ -6822,7 +6864,7 @@ function EventoSheet(_p) {
       cards.length > 0 && chips([['contado', 'Débito o efectivo'], ['tarjeta', 'Tarjeta'], ['msi', 'A meses']], pay.method, k => setPay({ ...pay, method: k })),
       pay.method !== 'contado' && cards.length > 1 && chips(cards.map(c => [c.id, c.name]), pay.cardId, k => setPay({ ...pay, cardId: k })),
       pay.method === 'msi' && chips([3, 6, 12, 18].map(k => [String(k), k + ' meses']), String(pay.months), k => setPay({ ...pay, months: +k })),
-      e('p', { className: 'b-cap' }, 'Queda en tus movimientos y sale de lo que apartaste.'),
+      e('p', { className: 'b-cap' }, pay.method === 'msi' ? 'Lo apartado se queda para las mensualidades y se suelta una cada mes.' : 'Queda en tus movimientos y sale de lo que apartaste.'),
       e('div', { className: 'b-row2' }, e('button', { className: 'b-secondary', onClick: () => setPay(null) }, 'Cancelar'), e('button', { className: 'b-primary', disabled: !(+pay.amount > 0), onClick: doPay }, 'Guardar pago'))),
     !ev.done && !pay && e('div', { className: 'b-evmove' },
       e(Field, { label: 'Apartar para este evento', value: mv, ph: pq > 0 ? fmt(pq) : '$0', onChange: setMv }),
@@ -7193,7 +7235,7 @@ function whereMoney(data, mode) {
   // Un mes normal: tus pagos fijos, tus deudas y tu ritmo real de gasto por categoría (o tus límites)
   const m = monthlyModel(data);
   (data.exps || []).forEach(x => { const [k, n, c] = fixedOf(x); add(k, n, +x.amount || 0, c, null, x.name); });
-  (data.debts || []).forEach(d => { const v = isCardMsi(d) || isSettled(d) ? 0 : d.type === 'plan' ? (getPlanInfo(d).remaining > 0 ? +d.paymentAmount || 0 : 0) : isDeadlineDebt(d) || d.type === 'informal' && d.informalMode !== 'fixed' ? 0 : debtMonthPay(d); add('deudas', 'Tarjetas y deudas', v, WM_IC.deudas, null, d.name); });
+  (data.debts || []).forEach(d => { const v = isCardMsi(d) ? msiDueIn(data, d, todayISO().slice(0, 7)) : isSettled(d) ? 0 : d.type === 'plan' ? (getPlanInfo(d).remaining > 0 ? +d.paymentAmount || 0 : 0) : isDeadlineDebt(d) || d.type === 'informal' && d.informalMode !== 'fixed' ? 0 : debtMonthPay(d); add('deudas', 'Tarjetas y deudas', v, WM_IC.deudas, null, d.name); });
   const today = todayISO(), since = shiftDay(today, -60);
   const fixedNames = (data.exps || []).map(x => String(x.name || '').toLowerCase().trim()).filter(n => n.length >= 3);
   const tx = spendTx(data).filter(t => t.date && t.date > since && t.date <= today && !t.fixedRef && !fixedNames.some(n => String(t.desc || '').toLowerCase().includes(n)));
@@ -7588,7 +7630,7 @@ function monthlyModel(data) {
   const fixed = (data.exps || []).filter(x => !x.saving).reduce((s, x) => s + (+x.amount || 0), 0);
   const savings = (data.exps || []).filter(x => x.saving).reduce((s, x) => s + (+x.amount || 0), 0);
   const debts = (data.debts || []).reduce((s, d) => {
-    if (isCardMsi(d)) return s;
+    if (isCardMsi(d)) return s + msiDueIn(data, d, todayISO().slice(0, 7));
     if (d.type === 'plan') return getPlanInfo(d).remaining > 0 ? s + (+d.paymentAmount || 0) : s;
     if (d.type === 'deadline' || d.type === 'informal' && d.informalMode !== 'fixed') return s;
     return s + debtMonthPay(d);
@@ -7640,6 +7682,7 @@ function simulateQuincenas(data, count) {
         const dl = deadlineOf(d);
         return dl && dl >= qStart && dl <= qEnd ? s + (+d.balance || 0) : s;
       }
+      if (isCardMsi(d)) { const md = msiDay(data, d); return inHalf(md) || !md && half === 2 ? s + msiDueIn(data, d, qStart.slice(0, 7)) : s; }
       if (!(inHalf(d.dueDay) || !d.dueDay && half === 2)) return s;
       if (d.type === 'plan') { if (!isCardMsi(d) && planLeft[d.id] > 0) { planLeft[d.id]--; return s + (+d.paymentAmount || 0); } return s; }
       return s + debtMonthPay(d);
