@@ -32,7 +32,7 @@ run(async ({ p, ok, load, D }) => {
   await (await p.$('[data-tour="plan-mes"]')).screenshot({ path: require('path').join(__dirname, 'out', 'decidir.png') });
   // En Metas: el antojo en pausa aparece aparte y se puede volver a planear
   await p.click('[data-tour="plan-mes"] .b-pm-ant:has-text("Reloj") button:has-text("Mejor no")'); await p.waitForTimeout(1300);
-  await p.click('.b-tab:has-text("Metas")'); await p.waitForTimeout(400);
+  await p.click('.b-tab:has-text("Metas")'); await p.waitForTimeout(400); await p.click('.b-metsub button:has-text("Lo que viene")'); await p.waitForTimeout(300);
   ok('metas: grupo mejor no', /Mejor no por ahora\$4,000/.test((await p.textContent('[data-tour="antojos"]')).replace(/\s+/g, ' ')), true);
   await p.click('[data-tour="antojos"] .b-rows button:has-text("Reloj")'); await p.waitForTimeout(300);
   await p.click('.b-sheet button:has-text("Volver a planearlo")'); await p.waitForTimeout(1300);

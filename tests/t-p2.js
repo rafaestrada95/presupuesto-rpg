@@ -13,6 +13,7 @@ run(async ({ p, ok, load }) => {
   ok('salud antes del 50/30/20', await p.evaluate(() => { const a = document.querySelector('[data-tour="regla"]'); const h = [...document.querySelectorAll('h2')].find(x => /salud|Vas bien|mejorar/i.test(x.closest('section') ? x.closest('section').textContent : '')); return !!a; }), true);
   await p.click('.b-tab:has-text("Metas")'); await p.waitForTimeout(400);
   ok('ahorro: pide cuánto llevas', /¿Cuánto llevas en tus seguros\?/.test(await p.innerText('body')), true);
+  await p.click('.b-metsub button:has-text("Lo que viene")'); await p.waitForTimeout(300);
   const sec = () => p.innerText('[data-tour="antojos"]');
   ok('antojos: solo 2 quincenas a la vista', ((await sec()).match(/Quincena del/g) || []).length, 2);
   await p.click('[data-tour="antojos"] button:has-text("Ver toda la lista")'); await p.waitForTimeout(300);

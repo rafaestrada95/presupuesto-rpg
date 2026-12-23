@@ -12,7 +12,7 @@ run(async ({ p, ok, load, unlock, D }) => {
   await load(base({ q1: '20000', q2: '20000', saldoDebito: '15000', balanceDate: '2026-12-20', balanceAt: new Date('2026-12-20T08:00:00').getTime(),
     paydays: [{ quincena: '2026-12-Q1', amount: 20000, addedAt: '2026-12-15', ts: 1 }], exps: [{ id: 'r', name: 'Renta', amount: 8000, day: 5, catId: 1 }],
     varExps: [{ id: 'v', catId: 'comida', amount: 6000 }] }));
-  await p.click('.b-tab:has-text("Metas")'); await p.waitForTimeout(300);
+  await p.click('.b-tab:has-text("Metas")'); await p.waitForTimeout(300); await p.click('.b-metsub button:has-text("Lo que viene")'); await p.waitForTimeout(300);
   const sec = () => p.textContent('[data-tour="antojos"]').then(t => t.replace(/\s+/g, ' '));
   ok('vacía para todos', /Planea qué comprar y cuándo/.test(await sec()), true);
   await p.click('[data-tour="antojos"] summary:has-text("Cargar una lista")');
