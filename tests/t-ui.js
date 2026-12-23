@@ -23,6 +23,6 @@ run(async ({ p, ok, load, D, keypad }) => {
   // Recorrido completo
   await p.click('.b-help'); const steps = [];
   for (let n = 0; n < 25; n++) { await p.waitForTimeout(400); steps.push(await p.textContent('.b-gt-t')); const nx = await p.textContent('.b-gt-next'); await p.click('.b-gt-next'); if (nx === 'Listo') break; }
-  ok('recorrido: pasos', steps.length, 16); await p.waitForTimeout(300); ok('recorrido: se cierra', await p.$('.b-gt'), null);
+  ok('recorrido: pasos', steps.length, 17); await p.waitForTimeout(300); ok('recorrido: se cierra', await p.$('.b-gt'), null);
   for (const tab of ['Movimientos', 'Presupuesto', 'Metas', 'Inicio']) { await p.click(`.b-tab:has-text("${tab}")`); await p.waitForTimeout(300); ok('pantalla ' + tab, (await p.textContent('.b-tab.on')).trim(), tab); }
 });

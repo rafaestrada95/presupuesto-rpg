@@ -614,6 +614,26 @@ section>.b-more:last-child{border-bottom:1px solid var(--border)}
 
 /* Formularios nuevos */
 .b-form{display:flex;flex-direction:column;gap:12px;margin-top:10px;padding:16px;border-radius:var(--r-c);background:var(--card);border:1px solid var(--border)}
+.b-field-l{font-size:.88rem;font-weight:600;color:var(--dim);margin:10px 0 6px}
+.b-evchips{margin:6px 0 0;gap:6px}.b-evchips .b-chip{padding:6px 10px;font-size:.8rem}
+.b-evitem{padding:10px 0;border-bottom:1px solid var(--border)}
+.b-evitem-h{display:flex;gap:8px;align-items:center}.b-evitem-h .b-in{flex:1;min-width:0;font:inherit;font-weight:600;color:var(--text);background:transparent;border:0;border-bottom:2px solid var(--border);padding:6px 0;outline:none}
+.b-evitem-h .b-evamt{flex:0 0 96px;text-align:right}
+.b-evsum{display:flex;flex-direction:column;gap:4px;background:var(--surface);border-radius:var(--r-b);padding:12px 14px;margin:12px 0;font-size:.9rem;color:var(--dim)}.b-evsum b{color:var(--text);font-size:1.05rem}
+.b-evrow{display:flex;align-items:center;gap:10px;padding:10px 0}
+.b-evpay{background:var(--surface);border-radius:var(--r-b);padding:12px 14px;margin-top:10px}
+.b-evmove{display:flex;gap:10px;align-items:flex-end;margin-top:14px}.b-evmove .b-field{flex:1}
+.b-row2{display:flex;gap:10px;margin-top:10px}.b-row2>button{flex:1}
+.b-evdone{opacity:.6}
+.b-metsub{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surface);border-radius:var(--r-b);padding:4px;margin:0 0 14px}
+.b-metsub button{padding:10px 0;border-radius:calc(var(--r-b) - 4px);font-weight:700;font-size:.9rem;color:var(--dim)}
+.b-metsub button.on{background:var(--card,#fff);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.b-lqv{display:flex;flex-direction:column;gap:10px}
+.b-lqv-r{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center}
+.b-lqv-m{font-weight:700;font-size:.85rem;text-transform:capitalize}
+.b-lqv-b{display:flex;flex-direction:column;gap:3px;min-width:0}.b-lqv-b .b-track{display:flex;height:10px}.b-lqv-b .b-track i{display:block;height:100%}
+.b-lqv-n{font-size:.75rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-lqv-v{font-weight:700;font-size:.9rem}
 .b-field{display:flex;flex-direction:column;gap:6px;font-size:.88rem;font-weight:600;color:var(--dim)}
 .b-field input{font:inherit;font-size:1.05rem;font-weight:600;color:var(--text);background:transparent;border:0;border-bottom:2px solid var(--border);padding:8px 0;border-radius:0;outline:none}
 .b-field input:focus{border-color:var(--indigo)}
@@ -3655,7 +3675,7 @@ function homeNudges(data) {
   const conf = cards.find(c => c.payEst && +c.cutDay > 0 && c.payEstCut && getCardInfo(c, []).lastCutISO > c.payEstCut);
   if (conf) out.push({ k: 'confirma', t: `Ya cerró el corte de tu ${conf.name}`, d: 'Tu banco ya debe mostrar el pago mínimo y el pago para no generar intereses. Ponlos para cambiar el estimado por el real.', b: 'Poner montos' });
   const gq = goalsThisQuincena(data);
-  if (gq.length) { const tot = gq.reduce((s, x) => s + x.amt, 0); out.unshift({ k: 'metas', t: `Aparta ${fmt(tot)} para tus metas`, d: gq.map(x => `${x.a.name} ${fmt(x.amt)}`).join(' · ') + '. Toca y queda separado de tu dinero libre.', b: 'Apartar ahora' }); }
+  if (gq.length) { const tot = gq.reduce((s, x) => s + x.amt, 0); out.unshift({ k: 'metas', t: `Aparta ${fmt(tot)} para ${gq.some(x => x.a.evId) ? (gq.every(x => x.a.evId) ? 'tus eventos' : 'tus metas y eventos') : 'tus metas'}`, d: gq.map(x => `${x.a.name} ${fmt(x.amt)}`).join(' · ') + '. Toca y queda separado de tu dinero libre.', b: 'Apartar ahora' }); }
   const mk = today.slice(0, 7), prevMk = shiftDay(mk + '-01', -1).slice(0, 7);
   if (cards.length && !(data.statements || []).some(st => st.month >= prevMk))
     out.push({ k: 'estado', t: '¿Ya cargaste tu estado de cuenta?', d: 'Si no anotas cada compra con tarjeta, carga el total del mes por categoría en un paso. Es lo que más ayuda a que tus números cuadren.', b: 'Cargar' });
@@ -3927,7 +3947,7 @@ function HomeScreen(_p) {
   }, 'Ahora no')))), homeNudges(data).filter(n => !(_p.prefs.nudgeOff || {})[n.k + todayISO().slice(0, 7)]).slice(0, 2).map(n => h('div', {
     key: n.k, className: 'b-nudge', 'data-nudge': n.k
   }, h('b', null, n.t), h('p', null, n.d), h('div', { className: 'b-notice-btns' },
-    h('button', { className: 'b-secondary', onClick: () => n.k === 'saldo' ? _p.onFixBalance() : n.k === 'estado' ? _p.onStatement() : n.k === 'metas' ? (() => { const gq = goalsThisQuincena(data), d = todayISO(); _p.onUpdate({ apartados: (data.apartados || []).map(a => { const g = gq.find(x => x.a.id === a.id); return g ? { ...a, saved: (+a.saved || 0) + g.amt, moves: [...(a.moves || []), { date: d, amount: g.amt }] } : a; }) }); })() : (_p.onTab('metas'), setTimeout(() => { const el = document.querySelector('[data-tour="deudas"]'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 250)) }, n.b),
+    h('button', { className: 'b-secondary', onClick: () => n.k === 'saldo' ? _p.onFixBalance() : n.k === 'estado' ? _p.onStatement() : n.k === 'metas' ? (() => { const gq = goalsThisQuincena(data), d = todayISO(); const add = (a, g) => g ? { ...a, saved: (+a.saved || 0) + g.amt, moves: [...(a.moves || []), { date: d, amount: g.amt }] } : a; _p.onUpdate({ apartados: (data.apartados || []).map(a => add(a, gq.find(x => !x.a.evId && x.a.id === a.id))), eventos: (data.eventos || []).map(ev => add(ev, gq.find(x => x.a.evId === ev.id))) }); })() : (_p.onTab('metas'), setTimeout(() => { const el = document.querySelector('[data-tour="deudas"]'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 250)) }, n.b),
     h('button', { className: 'b-textbtn', onClick: () => _p.setPrefs({ nudgeOff: { ...(_p.prefs.nudgeOff || {}), [n.k + todayISO().slice(0, 7)]: true } }) }, 'Este mes no')))), h('button', {
     className: 'b-primary',
     onClick: _p.onAdd
@@ -4171,6 +4191,7 @@ function planDelMes(data, ym) {
     { k: 'sin', n: 'Salió sin anotar', sub: 'Según tus revisiones de saldo', v: m.untracked, c: 'var(--coral)', det: [] },
     { k: 'ahorro', n: 'Ahorro programado', sub: 'Tus seguros de ahorro', v: m.savings, c: 'var(--teal)', det: (data.exps || []).filter(x => x.saving).map(x => ({ n: x.name, v: +x.amount || 0 })) },
     (() => { const g = goalsForMonth(data, ym); return { k: 'metas', n: 'Metas de ahorro', sub: g.length ? `Lo que apartas para ${g.map(x => x.a.name).join(', ')}` : 'Viajes, coche y lo que quieras juntar', v: g.reduce((s, x) => s + x.amt, 0), c: 'var(--mango)', det: g.map(x => ({ n: x.a.name, v: x.amt })) }; })(),
+    (() => { const g = goalsForMonth(data, ym, evGoals(data)); return { k: 'eventos', n: 'Eventos', sub: g.length ? `Lo que apartas para ${g.map(x => x.a.name).join(', ')}` : 'Bodas, viajes y fiestas que vienen', v: g.reduce((s, x) => s + x.amt, 0), c: '#7C3AED', det: g.map(x => ({ n: x.a.name, v: x.amt })) }; })(),
     { k: 'antojos', ants, n: 'Antojos', sub: ants.length ? `${ants.length} ${ants.length === 1 ? 'compra planeada' : 'compras planeadas'} este mes` : 'Nada planeado este mes', v: antojos, c: 'var(--pink)', det: ants.map(a => ({ n: antojoName(a) + (a.comprado ? ' (comprado)' : ''), v: a.comprado ? +a.comprado.precio || 0 : antojoPrice(a) })) }
   ];
   const usado = rows.reduce((s, r) => s + r.v, 0), libre = m.income - usado;
@@ -4400,18 +4421,29 @@ function SavingsSection(_p) {
 /* ════ METAS ════ */
 function MetasScreen(_p) {
   const data = _p.data;
+  // Dos vistas: lo que vas a gastar (eventos, antojos) y lo que juntas o debes
+  const [sub, setSubS] = useState(() => sessionStorage.getItem('budgy-metas-sub') || 'ahorro');
+  const setSub = v => { sessionStorage.setItem('budgy-metas-sub', v); setSubS(v); };
+  useEffect(() => { const f = ev => setSubS(ev.detail); window.addEventListener('budgy-metas-sub', f); return () => window.removeEventListener('budgy-metas-sub', f); }, []);
+  const subNav = h('div', { className: 'b-metsub', role: 'tablist' },
+    h('button', { className: sub === 'ahorro' ? 'on' : '', role: 'tab', 'aria-selected': sub === 'ahorro', onClick: () => setSub('ahorro') }, 'Ahorro y deudas'),
+    h('button', { className: sub === 'planes' ? 'on' : '', role: 'tab', 'aria-selected': sub === 'planes', onClick: () => setSub('planes') }, 'Lo que viene'));
   const [linkOpen, setLinkOpen] = useState(false);
   const linked = emerInv(data);
   const goal = +data.emerGoal || 0,
     saved = emerSavedOf(data);
   const pct = goal > 0 ? Math.min(100, Math.round(saved / goal * 100)) : 0;
   const totalDebt = getTotalDebt(data);
+  if (sub === 'planes') return h(React.Fragment, null, h(ScreenHead, { title: 'Metas', right: h(HelpBtn, { onClick: _p.onHelp }) }), subNav,
+    h(LoQueViene, { data }),
+    h(EventosSection, { data, onUpdate: _p.onUpdate }),
+    h(AntojosSection, { data, onUpdate: _p.onUpdate, onBuy: _p.antojoProps.onBuy, onUnbuy: _p.antojoProps.onUnbuy }));
   return h(React.Fragment, null, h(ScreenHead, {
     title: 'Metas',
     right: h(HelpBtn, {
       onClick: _p.onHelp
     })
-  }), goal > 0 ? h('section', {
+  }), subNav, goal > 0 ? h('section', {
     className: 'b-goal',
     'data-tour': 'emergencia'
   }, h('div', {
@@ -4483,11 +4515,6 @@ function MetasScreen(_p) {
   }), h(ApartadosSection, {
     data: data,
     onUpdate: _p.onUpdate
-  }), h(AntojosSection, {
-    data: data,
-    onUpdate: _p.onUpdate,
-    onBuy: _p.antojoProps.onBuy,
-    onUnbuy: _p.antojoProps.onUnbuy
   }), h(InvestmentsSection, {
     data: data,
     ..._p.invProps
@@ -6519,15 +6546,15 @@ function goalSchedule(a, upto) {
   }
   return out;
 }
-function goalsForMonth(data, ym) {
-  return (data.apartados || []).map(a => ({ a, amt: goalSchedule(a, ym + '-31').filter(x => x.key.startsWith(ym)).reduce((s, x) => s + x.amt, 0) })).filter(x => x.amt > 0);
+function goalsForMonth(data, ym, list) {
+  return (list || data.apartados || []).map(a => ({ a, amt: goalSchedule(a, ym + '-31').filter(x => x.key.startsWith(ym)).reduce((s, x) => s + x.amt, 0) })).filter(x => x.amt > 0);
 }
 function goalsThisQuincena(data) {
   const t = todayISO(), k = +t.slice(8, 10) <= 15 ? t.slice(0, 7) + '-01' : t.slice(0, 7) + '-16';
-  return (data.apartados || []).map(a => ({ a, amt: Math.round((goalSchedule(a, k)[0] || {}).amt || 0) })).filter(x => x.amt > 0);
+  return savingGoals(data).map(a => ({ a, amt: Math.round((goalSchedule(a, k)[0] || {}).amt || 0) })).filter(x => x.amt > 0);
 }
 function apartadosTotal(data) {
-  return (data.apartados || []).reduce((s, a) => s + Math.max(0, +a.saved || 0), 0);
+  return [...(data.apartados || []), ...(data.eventos || []).filter(ev => !ev.done)].reduce((s, a) => s + Math.max(0, +a.saved || 0), 0);
 }
 // Sin saldo real, solo resta lo apartado en esta quincena (el estimado se calcula por quincena)
 function apartadosThisQuincena(data, now) {
@@ -6599,7 +6626,7 @@ function ApartadosSection(_p) {
   };
   const cur = open && open !== 'new' ? list.find(x => x.id === open) : null;
   return e('section', { 'data-tour': 'apartados' },
-    e('div', { className: 'b-sh' }, e('h2', null, 'Metas de ahorro'), list.length > 0 && e('span', { className: 'b-d' }, fmt(apartadosTotal(data)), ' juntados')),
+    e('div', { className: 'b-sh' }, e('h2', null, 'Metas de ahorro'), list.length > 0 && e('span', { className: 'b-d' }, fmt(list.reduce((s, a) => s + Math.max(0, +a.saved || 0), 0)), ' juntados')),
     e('p', { className: 'b-cap', style: { margin: '-4px 0 8px' } }, 'Junta cada quincena para un viaje, el coche o el predial.'),
     list.length === 0 && e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Pon cuánto y para cuándo, y Budgy te dice cuánto apartar cada quincena.'),
     list.length > 0 && e('div', { className: 'b-rows' }, list.map(a => {
@@ -6613,6 +6640,198 @@ function ApartadosSection(_p) {
     })),
     e('button', { className: 'b-primary ghost', onClick: () => setOpen('new') }, 'Crear una meta de ahorro'),
     open && e(ApartadoSheet, { apartado: cur, onClose: () => setOpen(null), onSave: save, onDelete: () => { _p.onUpdate({ apartados: list.filter(x => x.id !== cur.id) }); setOpen(null); } }));
+}
+
+/* ── Eventos que vienen: bodas, viajes, cumpleaños… con sus gastos estimados ── */
+// Montos sugeridos (MXN, aproximados): pp = por persona; si no, es el total del evento. when: 'ya' = hoy, 'antes' = un mes antes, 'evento' = en la fecha
+const EV_TIPOS = [
+  { k: 'bodafuera', n: 'Boda fuera', items: [['Vuelo redondo', 4500, 1, 'antes', 'v2'], ['Hotel (2 noches)', 5000, 0, 'evento', 'v3'], ['Regalo', 2500, 0, 'evento', 'regalo'], ['Ropa y arreglo', 2500, 1, 'antes', 'v5'], ['Transporte allá', 1500, 0, 'evento', 'v2'], ['Comidas y salidas', 1500, 1, 'evento', 'comida']] },
+  { k: 'boda', n: 'Boda en tu ciudad', items: [['Regalo', 2500, 0, 'evento', 'regalo'], ['Ropa y arreglo', 2500, 1, 'antes', 'v5'], ['Transporte', 600, 0, 'evento', 'v2']] },
+  { k: 'viaje', n: 'Viaje', items: [['Vuelo redondo', 5000, 1, 'antes', 'v2'], ['Hotel (4 noches)', 10000, 0, 'antes', 'v3'], ['Comidas', 4000, 1, 'evento', 'comida'], ['Transporte allá', 2000, 0, 'evento', 'v2'], ['Actividades', 2000, 1, 'evento', 'v3']] },
+  { k: 'cumple', n: 'Cumpleaños o fiesta', items: [['Regalo', 1500, 0, 'evento', 'regalo'], ['Cena o salida', 1500, 1, 'evento', 'v3']] },
+  { k: 'concierto', n: 'Concierto o partido', items: [['Boletos', 2500, 1, 'antes', 'v3'], ['Transporte', 600, 0, 'evento', 'v2'], ['Comida y bebidas', 800, 1, 'evento', 'comida']] },
+  { k: 'navidad', n: 'Navidad y fin de año', items: [['Regalos', 5000, 0, 'antes', 'regalo'], ['Cena', 2000, 0, 'evento', 'comida'], ['Ropa', 1500, 1, 'antes', 'v5']] },
+  { k: 'fiesta', n: 'Fiesta que organizas', items: [['Lugar', 5000, 0, 'antes', 'v3'], ['Comida', 4000, 0, 'evento', 'comida'], ['Bebidas', 2500, 0, 'evento', 'v3'], ['Pastel', 900, 0, 'evento', 'comida'], ['Decoración', 1000, 0, 'evento', 'v3']] },
+  { k: 'salud', n: 'Médico o dentista', items: [['Consulta', 1200, 0, 'evento', 'salud'], ['Estudios', 2000, 0, 'evento', 'salud'], ['Medicinas', 800, 0, 'evento', 'salud']] },
+  { k: 'mudanza', n: 'Mudanza', items: [['Depósito', 15000, 0, 'antes', 'casa'], ['Flete', 5000, 0, 'evento', 'casa'], ['Muebles y cosas', 8000, 0, 'evento', 'casa']] },
+  { k: 'escuela', n: 'Regreso a clases', items: [['Inscripción', 5000, 0, 'antes', 'v6'], ['Útiles', 2000, 0, 'evento', 'v6'], ['Uniformes', 2500, 0, 'evento', 'v5']] },
+  { k: 'tramite', n: 'Pasaporte o visa', items: [['Trámite', 2500, 1, 'antes', 'v6'], ['Fotos y traslados', 500, 0, 'evento', 'v2']] },
+  { k: 'otro', n: 'Otro', items: [['Gasto', 0, 0, 'evento', 'v6']] }
+];
+const evItemsOf = k => (EV_TIPOS.find(t => t.k === k) || EV_TIPOS[EV_TIPOS.length - 1]).items.map(([n, monto, pp, when, cat]) => ({ id: uid(), n, monto, pp: !!pp, when, cat, pay: 'contado', months: 6 }));
+// Tu parte de un gasto: si vas acompañado, lo de la otra persona según quién paga
+function evShare(ev, it) {
+  const amt = +it.monto || 0;
+  if (!ev.con) return amt;
+  const k = ev.paga || 'todo';
+  return it.pp ? amt * (1 + (k === 'todo' ? 1 : k === 'mitad' ? 0.5 : 0)) : amt * (k === 'todo' ? 1 : 0.5);
+}
+const evTotal = ev => Math.round((ev.items || []).reduce((s, it) => s + evShare(ev, it), 0));
+const evPending = ev => Math.round((ev.items || []).filter(it => !it.paid).reduce((s, it) => s + evShare(ev, it), 0));
+const evPaidTotal = ev => Math.round((ev.items || []).filter(it => it.paid).reduce((s, it) => s + (+it.paid.amount || 0), 0));
+// Cuándo sale el dinero de cada gasto pendiente: de contado en su fecha, con tarjeta al mes siguiente, a meses en mensualidades
+function evOutflows(ev) {
+  const t = todayISO(), out = [];
+  (ev.items || []).filter(it => !it.paid).forEach(it => {
+    const amt = evShare(ev, it); if (!(amt > 0)) return;
+    const want = it.when === 'ya' ? t : it.when === 'antes' ? shiftDay(ev.date, -30) : ev.date;
+    const d0 = want > t ? want : t;
+    if (it.pay === 'tarjeta') out.push({ date: shiftDay(d0, 30), amt });
+    else if (it.pay === 'msi') { const n = Math.max(1, +it.months || 1); for (let k = 1; k <= n; k++) out.push({ date: shiftDay(d0, 30 * k), amt: amt / n }); }
+    else out.push({ date: d0, amt });
+  });
+  return out.sort((a, b) => a.date < b.date ? -1 : 1);
+}
+// Cuánto apartar por quincena para que, en cada fecha de pago, ya tengas lo que sale hasta ese día
+function evPerQ(ev) {
+  const saved = +ev.saved || 0, cur = qKeyOf(todayISO());
+  let cum = 0, need = 0;
+  evOutflows(ev).forEach(o => {
+    cum += o.amt;
+    let q = 1; for (let k = cur; k < qKeyOf(o.date) && q < 60; k = qNext(k)) q++;
+    need = Math.max(need, (cum - saved) / q);
+  });
+  return need > 0 ? Math.ceil(need / 50) * 50 : 0;
+}
+// Como meta de ahorro: lo pendiente, lo apartado y cuánto por quincena (lo usan el plan del mes, Antojos e Inicio)
+const evGoal = ev => ({ id: 'ev' + ev.id, evId: ev.id, name: ev.name, goal: evPending(ev), saved: +ev.saved || 0, perQ: evPerQ(ev), when: '', moves: ev.moves || [] });
+const evGoals = data => (data.eventos || []).filter(ev => !ev.done && evPending(ev) > 0).map(evGoal);
+const savingGoals = data => [...(data.apartados || []), ...evGoals(data)];
+// Lo que dejó de ser libre al pagar: lo apartado cubre el pago
+function evPayUpdate(data, ev, it, p) {
+  const id = uid(), today = todayISO(), desc = `${ev.name}: ${it.n}`;
+  const rel = Math.min(+ev.saved || 0, p.amount);
+  const ch = {};
+  if (p.method === 'msi' && p.cardId) {
+    const n = Math.max(1, +p.months || 1);
+    ch.debts = [...(data.debts || []), { id, type: 'plan', name: desc, cardId: p.cardId, msiFrom: today.slice(0, 7), msiPaidAtFrom: 0, totalPayments: n, paymentAmount: Math.round(p.amount / n), paidPayments: 0, dueDay: '', evRef: ev.id }];
+  } else if (p.method === 'tarjeta' && p.cardId) {
+    ch.cardTransactions = [...(data.cardTransactions || []), { id, amount: p.amount, desc, cat: it.cat || 'v6', date: today, ts: Date.now(), cardId: p.cardId, evRef: ev.id }];
+  } else {
+    ch.cashTransactions = [...(data.cashTransactions || []), { id, amount: p.amount, desc, cat: it.cat || 'v6', date: today, ts: Date.now(), method: 'debit', evRef: ev.id }];
+  }
+  ch.eventos = (data.eventos || []).map(x => x.id !== ev.id ? x : { ...x, saved: (+x.saved || 0) - rel, items: x.items.map(y => y.id === it.id ? { ...y, paid: { amount: p.amount, date: today, method: p.method, ref: id, rel } } : y) });
+  return ch;
+}
+function evUnpayUpdate(data, ev, it) {
+  const r = it.paid || {};
+  return {
+    cashTransactions: (data.cashTransactions || []).filter(t => t.id !== r.ref),
+    cardTransactions: (data.cardTransactions || []).filter(t => t.id !== r.ref),
+    debts: (data.debts || []).filter(d => d.id !== r.ref),
+    eventos: (data.eventos || []).map(x => x.id !== ev.id ? x : { ...x, saved: (+x.saved || 0) + (+r.rel || 0), items: x.items.map(y => y.id === it.id ? { ...y, paid: null } : y) })
+  };
+}
+function LoQueViene(_p) {
+  const data = _p.data, t = todayISO(), months = [];
+  for (let i = 0; i < 6; i++) { const d = new Date(+t.slice(0, 4), +t.slice(5, 7) - 1 + i, 1); months.push(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`); }
+  const rows = months.map(ym => {
+    const evs = (data.eventos || []).filter(ev => !ev.done && (ev.date || '').startsWith(ym));
+    const ants = (data.antojos || []).filter(a => a && !a.comprado && !a.pausa && a.q && (a.q < qKeyOf(t) ? qKeyOf(t) : a.q).startsWith(ym));
+    const ev = evs.reduce((s, x) => s + evTotal(x), 0), an = ants.reduce((s, a) => s + antojoPrice(a), 0);
+    return { ym, ev, an, tot: ev + an, names: [...evs.map(x => x.name), ...ants.map(antojoName)] };
+  });
+  const max = Math.max(1, ...rows.map(r => r.tot));
+  if (!rows.some(r => r.tot > 0)) return null;
+  return e('section', { 'data-tour': 'loqueviene' },
+    e('div', { className: 'b-sh' }, e('h2', null, 'Próximos 6 meses')),
+    e('div', { className: 'b-lqv' }, rows.map(r => e('div', { key: r.ym, className: 'b-lqv-r' },
+      e('span', { className: 'b-lqv-m' }, MES_CORTO[+r.ym.slice(5, 7) - 1]),
+      e('div', { className: 'b-lqv-b' },
+        e('span', { className: 'b-track' }, e('i', { style: { width: r.ev / max * 100 + '%', background: '#7C3AED' } }), e('i', { style: { width: r.an / max * 100 + '%', background: 'var(--pink)' } })),
+        r.names.length > 0 && e('span', { className: 'b-lqv-n' }, r.names.slice(0, 3).join(' · ') + (r.names.length > 3 ? ` y ${r.names.length - 3} más` : ''))),
+      e('span', { className: 'b-num b-lqv-v' }, r.tot ? fmt(r.tot) : '—')))),
+    e('p', { className: 'b-cap' }, e('span', { style: { color: '#7C3AED', fontWeight: 700 } }, '■ '), 'Eventos  ', e('span', { style: { color: 'var(--pink)', fontWeight: 700 } }, '■ '), 'Antojos'));
+}
+function EventosSection(_p) {
+  const data = _p.data, list = (data.eventos || []).slice().sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (a.date < b.date ? -1 : 1));
+  const [open, setOpen] = useState(null);
+  const cur = open && open !== 'new' ? list.find(x => x.id === open) : null;
+  const save = ev => { const all = data.eventos || []; _p.onUpdate({ eventos: all.some(x => x.id === ev.id) ? all.map(x => x.id === ev.id ? ev : x) : [...all, ev] }); setOpen(ev.id); };
+  const active = list.filter(ev => !ev.done);
+  return e('section', { 'data-tour': 'eventos' },
+    e('div', { className: 'b-sh' }, e('h2', null, 'Eventos que vienen'), active.length > 0 && e('span', { className: 'b-d' }, fmt(active.reduce((s, ev) => s + evPending(ev), 0)), ' por pagar')),
+    e('p', { className: 'b-cap', style: { margin: '-4px 0 8px' } }, 'Bodas, viajes y fiestas: Budgy estima cuánto te van a costar y cuánto apartar.'),
+    list.length > 0 && e('div', { className: 'b-rows' }, list.map(ev => {
+      const tot = evTotal(ev), cov = Math.min(tot, evPaidTotal(ev) + (+ev.saved || 0)), pctE = tot > 0 ? Math.round(cov / tot * 100) : 0, pq = evPerQ(ev);
+      return e('button', { key: ev.id, className: ev.done ? 'b-evdone' : '', onClick: () => setOpen(ev.id) },
+        e(CatIcon, { c: { fg: '#7C3AED', bg: 'rgba(124,58,237,.13)', p: '<path d="M4 6.5h16v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5zM4 10.5h16M8.5 4v4M15.5 4v4"/>' } }),
+        e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, ev.name),
+          e('div', { className: 'b-d' }, ev.done ? `Terminado · gastaste ${fmt(evPaidTotal(ev))} de ${fmt(tot)} estimados` : `${fmtDate(ev.date)} · ${pq > 0 ? `aparta ${fmt(pq)} por quincena` : evPending(ev) > 0 ? 'ya tienes lo de los pagos' : 'todo pagado'}`),
+          !ev.done && e('span', { className: 'b-track sm', style: { marginTop: 6 } }, e('i', { style: { width: pctE + '%', background: '#7C3AED' } }))),
+        e('span', { className: 'b-n b-num' }, fmt(tot)));
+    })),
+    e('button', { className: 'b-primary ghost', onClick: () => setOpen('new') }, 'Agregar un evento'),
+    open && e(EventoSheet, { ev: cur, data, onClose: () => setOpen(null), onSave: save, onUpdate: ch => _p.onUpdate(ch), onDelete: () => { _p.onUpdate({ eventos: (data.eventos || []).filter(x => x.id !== cur.id) }); setOpen(null); } }));
+}
+function EventoSheet(_p) {
+  const ev = _p.ev, data = _p.data, cards = (data.debts || []).filter(d => d.type === 'tarjeta');
+  const [edit, setEdit] = useState(!ev);
+  const [f, setF] = useState(() => ev ? JSON.parse(JSON.stringify(ev)) : { id: uid(), tipo: '', name: '', date: '', con: '', paga: 'todo', items: [], saved: 0, moves: [] });
+  const [pay, setPay] = useState(null); // { it, amount, method, cardId, months }
+  const [mv, setMv] = useState('');
+  const setItem = (id, ch) => setF({ ...f, items: f.items.map(it => it.id === id ? { ...it, ...ch } : it) });
+  const chips = (opts, val, on) => e('div', { className: 'b-chips b-evchips' }, opts.map(([k, l]) => e('button', { key: k, className: 'b-chip' + (val === k ? ' on' : ''), onClick: () => on(k) }, l)));
+  if (edit) {
+    const ok = f.name.trim() && f.date && f.items.some(it => +it.monto > 0);
+    const tot = evTotal(f), pq = evPerQ({ ...f, items: f.items.filter(it => !it.paid) });
+    return e(Sheet, { title: ev ? 'Editar evento' : 'Nuevo evento', label: 'Evento', onClose: _p.onClose },
+      !ev && e(React.Fragment, null,
+        e('p', { className: 'b-field-l' }, '1. ¿Qué es?'),
+        e('div', { className: 'b-chips' }, EV_TIPOS.map(t => e('button', { key: t.k, className: 'b-chip' + (f.tipo === t.k ? ' on' : ''), onClick: () => setF({ ...f, tipo: t.k, name: f.name || (t.k === 'otro' ? '' : t.n), items: evItemsOf(t.k) }) }, t.n)))),
+      (ev || f.tipo) && e(React.Fragment, null,
+        e(Field, { label: 'Nombre', text: true, value: f.name, ph: 'Ej. Boda de Ana en Mérida', onChange: v => setF({ ...f, name: v }) }),
+        e(Field, { label: '¿Cuándo es?', type: 'date', value: f.date, onChange: v => setF({ ...f, date: v }) }),
+        e(Field, { label: '¿Vas con alguien? (opcional)', text: true, value: f.con, ph: 'Ej. Martha', onChange: v => setF({ ...f, con: v }) }),
+        f.con.trim() && e(React.Fragment, null, e('p', { className: 'b-field-l' }, `¿Quién paga lo de ${f.con.trim()}?`),
+          chips([['todo', 'Yo todo'], ['mitad', 'A mitades'], ['cada', 'Cada quien lo suyo']], f.paga, k => setF({ ...f, paga: k }))),
+        e('p', { className: 'b-field-l', style: { marginTop: 14 } }, '2. Gastos'),
+        e('p', { className: 'b-cap', style: { margin: '0 0 6px' } }, 'Montos sugeridos: ajústalos a lo tuyo y borra lo que no aplique.'),
+        f.items.map(it => e('div', { key: it.id, className: 'b-evitem' },
+          e('div', { className: 'b-evitem-h' },
+            e('input', { className: 'b-in text', value: it.n, 'aria-label': 'Concepto', onChange: ev2 => setItem(it.id, { n: ev2.target.value }) }),
+            e('input', { className: 'b-in sm b-evamt', value: it.monto || '', inputMode: 'decimal', placeholder: '$0', 'aria-label': 'Monto ' + it.n, onChange: ev2 => setItem(it.id, { monto: ev2.target.value.replace(/[^0-9.]/g, '') }) }),
+            !it.paid && e('button', { className: 'b-textbtn danger', 'aria-label': 'Quitar ' + it.n, onClick: () => setF({ ...f, items: f.items.filter(x => x.id !== it.id) }) }, '✕')),
+          f.con.trim() && chips([['1', 'Por persona'], ['0', 'Total']], it.pp ? '1' : '0', k => setItem(it.id, { pp: k === '1' })),
+          !it.paid && chips([['ya', 'Ya'], ['antes', 'Un mes antes'], ['evento', 'En el evento']], it.when, k => setItem(it.id, { when: k })),
+          !it.paid && cards.length > 0 && chips([['contado', 'Débito'], ['tarjeta', 'Tarjeta'], ['msi', 'A meses']], it.pay, k => setItem(it.id, { pay: k })),
+          !it.paid && it.pay === 'msi' && chips([[3, '3'], [6, '6'], [12, '12'], [18, '18']].map(([k, l]) => [String(k), l + ' meses']), String(it.months || 6), k => setItem(it.id, { months: +k })))),
+        e('button', { className: 'b-textbtn', onClick: () => setF({ ...f, items: [...f.items, { id: uid(), n: '', monto: '', pp: false, when: 'evento', cat: 'v6', pay: 'contado', months: 6 }] }) }, '+ Agregar otro gasto'),
+        tot > 0 && e('div', { className: 'b-evsum' }, e('b', null, `Te toca: ${fmt(tot)}`), f.date && e('span', null, pq > 0 ? `Aparta ${fmt(pq)} cada quincena para llegar.` : 'Ya tienes apartado lo que necesitas.')),
+        e('button', { className: 'b-primary', disabled: !ok, onClick: () => { _p.onSave({ ...f, name: f.name.trim(), con: f.con.trim(), items: f.items.filter(it => it.paid || (it.n.trim() && +it.monto > 0)).map(it => ({ ...it, n: it.n.trim(), monto: +it.monto })) }); setEdit(false); } }, 'Guardar')));
+  }
+  // Vista del evento
+  const tot = evTotal(ev), pend = evPending(ev), pq = evPerQ(ev), saved = +ev.saved || 0;
+  const doPay = () => { _p.onUpdate(evPayUpdate(data, ev, pay.it, { ...pay, amount: +pay.amount || 0 })); setPay(null); };
+  return e(Sheet, { title: ev.name, label: 'Evento', onClose: _p.onClose },
+    e('p', { className: 'b-cap', style: { marginTop: 0 } }, `${fmtDate(ev.date)}${ev.con ? ` · con ${ev.con} (${ev.paga === 'todo' ? 'pagas todo' : ev.paga === 'mitad' ? 'a mitades' : 'cada quien lo suyo'})` : ''}`),
+    e('div', { className: 'b-evsum' },
+      e('b', null, `Te toca: ${fmt(tot)}`),
+      e('span', null, `Pagado ${fmt(evPaidTotal(ev))} · apartado ${fmt(saved)} · falta ${fmt(Math.max(0, pend - saved))}`),
+      !ev.done && pend > 0 && e('span', null, pq > 0 ? `Aparta ${fmt(pq)} cada quincena para llegar a cada pago.` : 'Ya tienes apartado lo de tus pagos.')),
+    e('div', { className: 'b-rows', style: { marginTop: 10 } }, ev.items.map(it => e('div', { key: it.id, className: 'b-evrow' },
+      e('div', { className: 'b-m' }, e('div', { className: 'b-n' }, it.n),
+        e('div', { className: 'b-d' }, it.paid ? `Pagado ${fmt(it.paid.amount)} el ${fmtDate(it.paid.date)}${it.paid.method === 'msi' ? ' a meses' : it.paid.method === 'tarjeta' ? ' con tarjeta' : ''}` :
+          `${it.when === 'ya' ? 'Lo pagas ya' : it.when === 'antes' ? 'Un mes antes' : 'En el evento'}${ev.con && it.pp && ev.paga !== 'cada' ? ' · por los 2' : ''}${it.pay === 'tarjeta' ? ' · tarjeta' : it.pay === 'msi' ? ` · ${it.months} meses` : ''}`)),
+      e('span', { className: 'b-n b-num' }, fmt(it.paid ? it.paid.amount : evShare(ev, it))),
+      !ev.done && (it.paid ? e('button', { className: 'b-textbtn', onClick: () => _p.onUpdate(evUnpayUpdate(data, ev, it)) }, 'Deshacer') :
+        e('button', { className: 'b-secondary sm', onClick: () => setPay({ it, amount: String(Math.round(evShare(ev, it))), method: it.pay === 'msi' ? 'msi' : it.pay === 'tarjeta' ? 'tarjeta' : 'contado', cardId: cards[0] ? cards[0].id : '', months: it.months || 6 }) }, 'Ya lo pagué'))))),
+    pay && e('div', { className: 'b-evpay' },
+      e('p', { className: 'b-field-l' }, `Pagar ${pay.it.n}`),
+      e(Field, { label: '¿Cuánto fue? (tu parte)', value: pay.amount, onChange: v => setPay({ ...pay, amount: v }) }),
+      cards.length > 0 && chips([['contado', 'Débito o efectivo'], ['tarjeta', 'Tarjeta'], ['msi', 'A meses']], pay.method, k => setPay({ ...pay, method: k })),
+      pay.method !== 'contado' && cards.length > 1 && chips(cards.map(c => [c.id, c.name]), pay.cardId, k => setPay({ ...pay, cardId: k })),
+      pay.method === 'msi' && chips([3, 6, 12, 18].map(k => [String(k), k + ' meses']), String(pay.months), k => setPay({ ...pay, months: +k })),
+      e('p', { className: 'b-cap' }, 'Queda en tus movimientos y sale de lo que apartaste.'),
+      e('div', { className: 'b-row2' }, e('button', { className: 'b-secondary', onClick: () => setPay(null) }, 'Cancelar'), e('button', { className: 'b-primary', disabled: !(+pay.amount > 0), onClick: doPay }, 'Guardar pago'))),
+    !ev.done && !pay && e('div', { className: 'b-evmove' },
+      e(Field, { label: 'Apartar para este evento', value: mv, ph: pq > 0 ? fmt(pq) : '$0', onChange: setMv }),
+      e('button', { className: 'b-secondary', disabled: !(+mv > 0), onClick: () => { const d = todayISO(); _p.onUpdate({ eventos: (data.eventos || []).map(x => x.id === ev.id ? { ...x, saved: (+x.saved || 0) + +mv, moves: [...(x.moves || []), { date: d, amount: +mv }] } : x) }); setMv(''); } }, 'Apartar')),
+    !pay && e('div', { className: 'b-row2', style: { marginTop: 12 } },
+      e('button', { className: 'b-secondary', onClick: () => setEdit(true) }, 'Editar'),
+      !ev.done && e('button', { className: 'b-secondary', onClick: () => { _p.onUpdate({ eventos: (data.eventos || []).map(x => x.id === ev.id ? { ...x, done: true, saved: 0 } : x) }); _p.onClose(); } }, 'Ya pasó')),
+    !pay && ev.done && e('p', { className: 'b-note' }, `Estimaste ${fmt(tot)} y gastaste ${fmt(evPaidTotal(ev))}${evPaidTotal(ev) > tot ? `: ${fmt(evPaidTotal(ev) - tot)} más de lo planeado.` : evPaidTotal(ev) < tot ? `: ${fmt(tot - evPaidTotal(ev))} menos.` : '.'}`),
+    !pay && e('div', { style: { marginTop: 12 } }, e(ConfirmDelete, { label: 'Borrar este evento', onYes: _p.onDelete })));
 }
 
 /* ── Cierre de quincena ── */
@@ -6832,6 +7051,8 @@ const TOUR_STEPS = [
     ed: 'Si pagas un seguro con ahorro o guardas algo fijo cada mes, márcalo como «Es un ahorro» en tus pagos fijos y aquí verás cuánto llevas.' },
   { k: 'apartados', tab: 'metas', t: 'Metas de ahorro', d: 'Junta dinero poco a poco para un viaje, el coche o el predial. Budgy te dice cuánto apartar cada quincena y te lo recuerda en Inicio.',
     empty: d => !(d.apartados || []).length, ed: 'Aquí separas dinero para algo que viene, como el predial o unas vacaciones. Budgy te dice cuánto guardar cada quincena.' },
+  { k: 'eventos', tab: 'metas', t: 'Eventos que vienen', d: 'Bodas, viajes o fiestas: Budgy estima cuánto te van a costar, incluso si vas acompañado, y cuánto apartar para llegar.',
+    empty: d => !(d.eventos || []).length, ed: 'Agrega un evento y Budgy te sugiere sus gastos (vuelo, hotel, regalo…). Tú ajustas los montos.' },
   { k: 'inversiones', tab: 'metas', t: 'Tus inversiones', d: 'Tus CETES, cajitas o pagarés: cuánto llevas ganado y cuándo vencen.',
     empty: d => !(d.investments || []).some(i => i.status !== 'cobrada'), ed: 'Si tienes CETES, cajitas o pagarés, regístralos aquí. Budgy calcula lo que ganas y te avisa cuando vencen.' },
   { k: 'deudas', tab: 'metas', t: 'Salir de deudas', d: 'Tus tarjetas y préstamos, y cuál conviene pagar primero. Toca una para corregir su saldo, límite o día de corte.',
@@ -6876,7 +7097,10 @@ function GuidedTour(_p) {
   const [ready, setReady] = useState(false);
   const nextRef = useRef(null);
   const s = steps[i], last = i === steps.length - 1;
-  useEffect(() => { if (s.tab !== _p.tab) _p.onTab(s.tab); }, [i]);
+  useEffect(() => {
+    if (s.tab === 'metas') { const v = s.k === 'eventos' ? 'planes' : 'ahorro'; sessionStorage.setItem('budgy-metas-sub', v); window.dispatchEvent(new CustomEvent('budgy-metas-sub', { detail: v })); }
+    if (s.tab !== _p.tab) _p.onTab(s.tab);
+  }, [i]);
   useEffect(() => {
     let alive = true;
     setReady(false);
@@ -7028,7 +7252,7 @@ const antojoName = a => a.elegido && (a.alt || []).some(x => x.n === a.elegido) 
 function antojoQs(sim, data) {
   const qs = sim.map(q => ({ key: `${q.y}-${pad2(q.mo + 1)}-${q.half === 1 ? '01' : '16'}`, end: q.end, variable: q.variable }));
   if (!qs.length) return qs;
-  const sched = (data.apartados || []).flatMap(a => goalSchedule(a, qs[qs.length - 1].key));
+  const sched = savingGoals(data).flatMap(a => goalSchedule(a, qs[qs.length - 1].key));
   return qs.map(q => ({ ...q, metas: sched.filter(x => x.key <= q.key).reduce((s, x) => s + x.amt, 0), end: q.end - sched.filter(x => x.key <= q.key).reduce((s, x) => s + x.amt, 0) }));
 }
 function antojosPlan(data) {
@@ -7336,7 +7560,7 @@ function spendingPace(data, opts) {
   const since = shiftDay(today, -60);
   const fixedNames = (data.exps || []).map(x => String(x.name || '').toLowerCase().trim()).filter(n => n.length >= 3);
   const isFixed = t => { const d = String(t.desc || '').toLowerCase(); return fixedNames.some(n => d.includes(n)); };
-  const tx = spendTx(data).filter(t => t.date && t.date > since && t.date <= today && !t.fixedRef && !isFixed(t) && (!opts.noCard || t.kind !== 'card'));
+  const tx = spendTx(data).filter(t => t.date && t.date > since && t.date <= today && !t.fixedRef && !t.evRef && !isFixed(t) && (!opts.noCard || t.kind !== 'card'));
   const all = spendTx(data).filter(t => t.date && t.date > since && t.date <= today);
   if (!all.length) return null;
   // Cuenta desde el primer día que anotaste (en la ventana), no desde hace 60 días
@@ -7742,7 +7966,7 @@ function jarvisBudget(data) {
   const inv = (data.investments || []).filter(i => i.status !== 'cobrada');
   const sum = list => n(list.reduce((s, i) => s + invValue(i).value, 0));
   // Lo que toca apartar este mes para tus metas de ahorro no es dinero para invertir
-  const metasMes = goalsForMonth(data, mk).reduce((s, x) => s + x.amt, 0);
+  const metasMes = goalsForMonth(data, mk, savingGoals(data)).reduce((s, x) => s + x.amt, 0);
   return {
     ultimo_movimiento: dates[dates.length - 1] || '', movimientos_mes: month.length,
     entra: n(m.income), fijos: n(m.fixed), ahorro: n(m.savings), deudas_mes: n(m.debts), dia_a_dia: n(m.variable), dia_a_dia_fuente: m.source, sobra: n(m.surplus - metasMes),
