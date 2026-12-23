@@ -4214,7 +4214,7 @@ function MoneyPlan(_p) {
       ? `${mesLargo(ym).replace(/^./, c => c.toUpperCase())} solo no alcanza, pero si juntas lo libre de los meses anteriores sí: llegas con ${fmt(acum + -p.libre)} y después de tus antojos te quedan ${fmt(acum)}. No lo gastes en otra cosa.`
       : `Ni juntando lo libre desde hoy alcanza: te faltarían ${fmt(-acum)}. Mueve antojos a otro mes o di «Mejor no» a alguno.`) :
     p.libre <= 0 ? `Este mes gastarías ${fmt(-p.libre)} más de lo que te entra. Mueve antojos a otro mes o baja el día a día.` :
-    p.emerFalta > 0 ? `Sugerencia: ${fmt(Math.min(p.libre, p.emerFalta))} a tu fondo de emergencia${p.libre > p.emerFalta ? ` y ${fmt(p.libre - p.emerFalta)} a invertir` : ''}. ${p.emerGoal ? `Te faltan ${fmt(p.emerFalta)} para tu meta.` : `Lo recomendado es tener un mes de tu ingreso (${fmt(p.income)}) para emergencias.`}` :
+    p.emerFalta > 0 ? `Sugerencia: ${fmt(Math.min(p.libre, p.emerFalta))} a tu fondo de emergencia${p.libre > p.emerFalta ? ` y ${fmt(p.libre - p.emerFalta)} a invertir` : ''}. ${p.emerGoal ? `Te faltan ${fmt(p.emerFalta)} para tu meta.` : `Lo ideal: un mes de ingreso guardado.`}` :
     `Tu fondo de emergencia está completo: puedes invertir hasta ${fmt(p.libre)} este mes.`;
   return e('section', { 'data-tour': 'plan-mes' },
     e('div', { className: 'b-sh' }, e('h2', null, 'Tu plan del mes')),
@@ -4250,7 +4250,7 @@ function MoneyPlan(_p) {
         e('div', { className: 'b-kv' }, e('span', null, antojoName(a)), e('span', { className: 'b-num' }, fmt(antojoPrice(a)))),
         e('div', { className: 'b-pm-act' }, e('button', { className: 'b-secondary sm', onClick: () => change(a, { pausa: false, q: antojoToMonth(data, a, ym) }, `${antojoName(a)} regresó a ${mesLargo(ym)}.`) }, `Regresar a ${mesLargo(ym)}`))))),
     e('p', { className: 'b-note ' + (p.libre <= 0 ? 'warn' : 'good') }, tip),
-    p.libre > p.income * 0.25 && e('p', { className: 'b-note warn' }, `Ojo: ${fmt(p.libre)} libres al mes es mucho. Si a fin de mes no los ves juntos en tu cuenta, se están yendo en gastos que no anotas (tarjetas, transferencias, efectivo). Anótalos para que este plan sea real.`),
+    p.libre > p.income * 0.25 && e('p', { className: 'b-note warn' }, `Ojo: ${fmt(p.libre)} libres es mucho. Si no se juntan en tu cuenta, son gastos sin anotar.`),
     e('p', { className: 'b-cap', style: { marginTop: 4 } }, 'Un mes normal, con tu ritmo de gasto. Lo de hoy está en Inicio.'));
 }
 function PresupuestoScreen(_p) {
@@ -4508,7 +4508,7 @@ function MetasScreen(_p) {
     className: 'b-cap'
   }, (() => { const cards = (data.debts || []).filter(d => d.type === 'tarjeta').reduce((s, d) => s + Math.max(0, +d.balance || 0), 0); return cards >= totalDebt - 1 ? 'en tus tarjetas. Si las pagas completas en su fecha no te cobran intereses: es lo que pagas este mes, no una deuda que arrastres.' : cards > 0 ? `por pagar en total: ${fmt(totalDebt - cards)} en deudas y ${fmt(cards)} en tarjetas. Budgy las ordena para que pagues primero la que más te conviene.` : 'por pagar en total. Budgy las ordena para que pagues primero la que más te conviene.'; })())) : h('p', {
     className: 'b-note'
-  }, 'No tienes deudas registradas. Si debes algo, agrégala y Budgy te arma el plan.'), h(DebtsSection, {
+  }, 'Sin deudas registradas. Si debes algo, agrégala.'), h(DebtsSection, {
     data: data,
     sorted: _p.debtProps.sorted,
     actions: _p.debtProps
@@ -5287,7 +5287,7 @@ function StatementSheet(_p) {
   };
   return e(Sheet, { title: 'Cargar estado de cuenta', label: 'Tarjeta', onClose: _p.onClose },
     cards.length > 1 && e('div', { className: 'b-cardpick' }, cards.map(c => e('button', { key: c.id, className: cardId === c.id ? 'on' : '', onClick: () => setCardId(c.id) }, c.name))),
-    e('p', { className: 'b-note', style: { marginTop: 0 } }, `Corte del ${fmtDate(date)}. Pon cuánto gastaste en cada categoría (lo que no sepas, déjalo en el total y va a «Otro»). No anotes aquí lo que ya anotaste compra por compra.`),
+    e('p', { className: 'b-note', style: { marginTop: 0 } }, `Corte del ${fmtDate(date)}. Reparte lo gastado por categoría; lo que no sepas va a «Otro». No repitas lo que ya anotaste.`),
     e(Field, { label: 'Total de compras del estado de cuenta (opcional)', value: total, ph: '$0', onChange: setTotal }),
     e('div', { className: 'b-stmt' }, cats.map(c => e('label', { key: c.id, className: 'b-stmt-row' }, e(CatIcon, { c }), e('span', { className: 'b-stmt-n' }, c.n),
       e('input', { className: 'b-in sm', inputMode: 'decimal', placeholder: '$0', value: vals[c.id] || '', onChange: ev => setVals({ ...vals, [c.id]: ev.target.value.replace(/[^\d.]/g, '') }) })))),
@@ -5349,7 +5349,7 @@ function DebtSheet(_p) {
     e('div', null, e('div', { className: 'b-amount sm' }, e(Money, { n: bal })), e('div', { className: 'b-cap' }, 'te falta por pagar')),
     d.type === 'tarjeta' && e(More, { title: '¿Qué es el corte y la fecha límite?' }, (() => {
       const dt = cardDates(d);
-      if (!dt || !dt.due) return e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Día de corte: el día que el banco cierra tu mes y suma lo que compraste. Fecha límite de pago: el último día para pagarlo sin intereses. Ponle los dos en «Editar datos» y aquí te lo explico con tus fechas.');
+      if (!dt || !dt.due) return e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Corte: cuando el banco cierra tu mes. Límite de pago: último día sin intereses. Ponlos en «Editar datos».');
       const prev = new Date(dt.nextCut.getFullYear(), dt.nextCut.getMonth() - 1, dt.nextCut.getDate() + 1);
       return e(React.Fragment, null,
         e('p', { className: 'b-note', style: { marginTop: 0 } }, e('b', null, `Corte: día ${d.cutDay}. `), `El ${fmtDay(dt.nextCut)} el banco cierra tu mes y suma lo que compraste del ${fmtDay(prev)} al ${fmtDay(dt.nextCut)}.`),
@@ -6095,7 +6095,7 @@ function NotificationsSection(_p) {
           e('button', { className: 'b-secondary', onClick: test }, 'Enviar aviso de prueba'),
           e('button', { className: 'b-textbtn danger', disabled: busy, onClick: disable }, 'Apagar avisos'))) :
         e(React.Fragment, null,
-          e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Un aviso diario para anotar tus gastos, otro antes de que venza un pago, tu resumen del domingo y el cierre de cada quincena. Tú eliges la hora.'),
+          e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Te avisa para anotar, antes de cada pago y al cerrar la quincena.'),
           hourSeg,
           e('button', { className: 'b-primary', style: { marginTop: 14 }, disabled: busy || server === 'checking', onClick: enable }, busy ? 'Activando…' : 'Activar avisos'),
           perm === 'denied' && e('p', { className: 'b-note warn' }, 'Tienes los avisos bloqueados para Budgy. Actívalos en los ajustes de tu cel.')),
@@ -6600,8 +6600,8 @@ function ApartadosSection(_p) {
   const cur = open && open !== 'new' ? list.find(x => x.id === open) : null;
   return e('section', { 'data-tour': 'apartados' },
     e('div', { className: 'b-sh' }, e('h2', null, 'Metas de ahorro'), list.length > 0 && e('span', { className: 'b-d' }, fmt(apartadosTotal(data)), ' juntados')),
-    e('p', { className: 'b-cap', style: { margin: '-4px 0 8px' } }, 'Para juntar poco a poco: un viaje, el coche, el predial. A diferencia de un antojo, aquí vas guardando el dinero cada quincena.'),
-    list.length === 0 && e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Separa dinero para lo que sabes que viene: predial, tenencia, seguro del auto, Navidad, vacaciones. Pon la fecha y Budgy te dice cuánto apartar cada quincena para no llegar con prisas.'),
+    e('p', { className: 'b-cap', style: { margin: '-4px 0 8px' } }, 'Junta cada quincena para un viaje, el coche o el predial.'),
+    list.length === 0 && e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Pon cuánto y para cuándo, y Budgy te dice cuánto apartar cada quincena.'),
     list.length > 0 && e('div', { className: 'b-rows' }, list.map(a => {
       const pctA = a.goal > 0 ? Math.min(100, Math.round((+a.saved || 0) / a.goal * 100)) : null;
       return e('button', { key: a.id, onClick: () => setOpen(a.id) },
@@ -6994,7 +6994,7 @@ function WhereMoney(_p) {
   return e('section', { 'data-tour': 'categorias' },
     e('div', { className: 'b-sh' }, e('h2', null, '¿A dónde se va tu dinero?')),
     e('div', { className: 'b-seg', role: 'group', 'aria-label': 'Periodo' }, [['mes', `En ${mesName}`], ['normal', 'Un mes normal']].map(o => e('button', { key: o[0], className: mode === o[0] ? 'on' : '', onClick: () => setMode(o[0]) }, o[1]))),
-    !w.list.length ? e('p', { className: 'b-note' }, mode === 'mes' ? 'Todavía no hay nada este mes. Aquí verás tus pagos fijos marcados como pagados, tus gastos anotados por categoría y lo que salió sin anotar.' : 'Agrega tus pagos fijos y anota tus gastos (o ponles límite) para ver cómo se reparte un mes normal.') :
+    !w.list.length ? e('p', { className: 'b-note' }, mode === 'mes' ? 'Aún no hay nada este mes. Aquí verás tus pagos y gastos por categoría.' : 'Agrega tus pagos fijos y anota gastos para ver cómo se reparte tu mes.') :
     e(React.Fragment, null,
       e('p', { className: 'b-note', style: { marginTop: 8 } }, mode === 'mes' ? `Han salido ${fmt(w.total)} en ${mesName}.` : `Te entran ${fmt(w.income)} al mes. Así se reparten:`),
       w.list.map(r => {
@@ -7202,7 +7202,7 @@ function AntojosSection(_p) {
   };
   return e('section', { 'data-tour': 'antojos' },
     e('div', { className: 'b-sh' }, e('h2', null, 'Antojos')),
-    !plan.items.length && !list.some(a => a.pausa && !a.comprado) ? e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Planea lo que quieres comprar y en qué quincena. Budgy te dice si te alcanza sin tocar tus pagos y cómo vas.') :
+    !plan.items.length && !list.some(a => a.pausa && !a.comprado) ? e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Planea qué comprar y cuándo. Budgy te dice si te alcanza.') :
     e(React.Fragment, null,
       e('div', { className: 'b-strip' },
         e('div', null, e('div', { className: 'k' }, 'Tu lista'), e('div', { className: 'v' }, moneyShort(plan.total))),
@@ -7235,7 +7235,7 @@ function AntojosSection(_p) {
     plan.pendiente > 0 && !arrange && e('button', { className: 'b-secondary wide', style: { marginTop: 12 }, onClick: () => setArrange(true) }, 'Acomodar en el año'),
     plan.pendiente > 0 && arrange && e('div', { className: 'b-form' },
       e('div', { className: 'b-ant-h' }, e('b', null, 'Acomodar en el año'), e('button', { className: 'b-textbtn', onClick: () => { setArrange(false); setShare(null); } }, 'Cerrar')),
-      e('p', { className: 'b-note', style: { marginTop: 0 } }, '¿Qué parte de tu dinero seguro quieres usar en antojos? Lo demás queda para tu fondo de emergencia e inversión. Budgy acomoda cada antojo, en el orden de tu lista, en la primera quincena donde cabe.'),
+      e('p', { className: 'b-note', style: { marginTop: 0 } }, '¿Cuánto de tu dinero seguro usas en antojos? Lo demás queda para tu fondo e inversión.'),
       e('div', { className: 'b-chips' }, [[0.3, '30%'], [0.5, '50%'], [0.7, '70%']].map(o => e('button', { key: o[0], className: 'b-chip' + (share === o[0] ? ' on' : ''), onClick: () => setShare(o[0]) }, o[1]))),
       spread && e(React.Fragment, null,
         e('div', { className: 'b-breakdown', style: { marginTop: 10 } }, Object.keys(spread.porQ).sort().map(k => e('div', { key: k, className: 'b-kv' }, e('span', null, `Quincena del ${qLabel(k, true)}`, e('small', { className: 'b-kv-sub' }, (data.antojos || []).filter(a => spread.plan[a.id] === k).map(antojoName).join(', '))), e('span', { className: 'b-num' }, fmt(spread.porQ[k]))))),
@@ -7312,13 +7312,13 @@ function Rule503020(_p) {
   ].filter(Boolean);
   // El consejo más útil según dónde está el desbalance
   const tips = [];
-  if (r.unknown > r.income * 0.05) tips.push(`Hay ${fmt(r.unknown)} al mes que Budgy no sabe a dónde se van. Si no los ves juntarse en tu cuenta, no es ahorro: son gastos sin anotar (compras con tarjeta, transferencias, efectivo). Carga tu estado de cuenta de la tarjeta y revisa tu saldo una vez al mes: así Budgy lo descubre solo.`);
+  if (r.unknown > r.income * 0.05) tips.push(`${fmt(r.unknown)} al mes sin saber a dónde van. Carga tu estado de cuenta y revisa tu saldo cada mes.`);
   if (r.savings < 0) tips.push(`En un mes normal gastas ${fmt(-r.savings)} más de lo que ganas. Empieza por recortar gustos.`);
   else if (r.ps < 20 && !(r.unknown > r.income * 0.05)) {
     if (r.pw > 30) tips.push(`Tus gustos se llevan ${r.pw}%. Bajarlos a 30% libera ${fmt(r.wants - r.income * 0.3)} al mes para ahorrar${r.topWants.length ? ` (lo que más pesa: ${r.topWants.map(t => t[0]).join(', ')})` : ''}.`);
     if (r.pn > 50) tips.push(`Tus necesidades se llevan ${r.pn}%${r.debts > r.income * 0.15 ? ': buena parte son deudas, liquidarlas es lo que más te libera' : '. Revisa pagos fijos que se puedan renegociar o cambiar'}.`);
     tips.push(`Para llegar a 20% de ahorro te faltan ${fmt(r.income * 0.2 - Math.max(0, r.savings))} al mes.`);
-  } else if (r.ps < 20) tips.push(`Tu ahorro seguro es ${r.ps}% (${fmt(r.saved)} al mes). Para llegar a 20% te faltan ${fmt(r.income * 0.2 - r.saved)} al mes, que puedes tomar de lo que hoy no sabes a dónde va.`);
+  } else if (r.ps < 20) tips.push(`Ahorras ${r.ps}% (${fmt(r.saved)} al mes). Para llegar a 20% te faltan ${fmt(r.income * 0.2 - r.saved)}.`);
   else tips.push(`¡Muy bien! Ahorras ${r.ps}% de lo que ganas. Lo ideal es que ese dinero trabaje: fondo de emergencia primero, luego inversiones.`);
   return e('section', { 'data-tour': 'regla' },
     e('div', { className: 'b-sh' }, e('h2', null, 'Tu reparto ideal: 50 / 30 / 20')),
@@ -7698,7 +7698,7 @@ function InvestmentsSection(_p) {
   const cur = open && open !== 'new' ? list.find(i => i.id === open) : null;
   return e('section', { 'data-tour': 'inversiones' },
     e('div', { className: 'b-sh' }, e('h2', { onClick: tapTitle }, 'Inversiones')),
-    list.length === 0 ? e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Registra tus cajitas, CETES, pagarés o fondos. Budgy calcula cuánto llevas ganado, te avisa cuando vence un plazo y separa lo que puedes usar de lo que está bloqueado.') :
+    list.length === 0 ? e('p', { className: 'b-note', style: { marginTop: 0 } }, 'Registra tus cajitas, CETES o pagarés y ve cuánto llevas ganado.') :
       e(React.Fragment, null,
         e('div', { className: 'b-strip' },
           e('div', null, e('div', { className: 'k' }, 'Invertido'), e('div', { className: 'v' }, moneyShort(t.total)), e('div', { className: 's' }, `+${fmt(t.gain)} ganado`)),
@@ -7833,7 +7833,7 @@ function JarvisCard(_p) {
     e('p', { className: 'b-note', style: { marginTop: 0 } }, sugg > 0 ? `Después de tus metas de ahorro y antojos de este mes, te quedan libres unos ${fmt(sugg)}. ¿Cuánto vas a invertir en bolsa?` : '¿Cuánto vas a invertir en bolsa este mes?'),
     e(Field, { label: 'Monto a invertir', value: amt, ph: sugg ? fmt(sugg) : '$0', onChange: setAmt }),
     e('button', { className: 'b-primary', onClick: send }, 'Mandar a Jarvis'),
-    e('p', { className: 'b-note' }, 'El código lleva el resumen de tu presupuesto: ingresos, pagos, gasto por categoría, saldos y deuda total. No lleva tus movimientos ni nombres.'),
+    e('p', { className: 'b-note' }, 'Solo lleva totales, sin movimientos ni nombres.'),
     e('a', { className: 'b-textbtn', href: JARVIS_URL, target: '_blank', rel: 'noopener', style: { display: 'inline-block', marginTop: 8 } }, 'Abrir Jarvis'),
     msg && e('p', { className: 'b-note', role: 'status' }, msg),
     code && e('textarea', { className: 'b-textarea', readOnly: true, value: code, style: { marginTop: 8 }, onFocus: ev => ev.target.select() }));
