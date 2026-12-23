@@ -32,7 +32,7 @@ run(async ({ p, ok, load, D }) => {
   ok('a meses: ligada a Nu', [m.card, m.from].join(), 'nu,2026-11'); ok('a meses: 3 pagados', m.paid, 3);
   ok('a meses: no se aparta aparte', m.pend, false); ok('a meses: no suma doble al mes', m.model, 500);
   ok('a meses: ocupa tu límite (5,000 + 9,000)', [m.owed, m.msi].join(), '14000,9000');
-  ok('a meses: en la lista', /iPhone.*A meses con Nu · 3 de 12/.test((await p.textContent('.b-debts')).replace(/\s+/g, ' ')), true);
+  ok('a meses: dentro de su tarjeta', /Incluye \$9,000 a meses \(1 compra\)/.test((await p.textContent('.b-debts')).replace(/\s+/g, ' ')), true);
   await p.clock.setFixedTime(new Date('2026-12-18T10:00:00'));
   ok('a meses: al mes siguiente avanza sola', await p.evaluate(() => getPlanInfo(JSON.parse(localStorage.getItem('mipres-data-v6')).debts.find(x => x.name === 'iPhone')).paid), 4);
   await p.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
